@@ -1,5 +1,7 @@
-import json,re,sys
+import json, re, sys
 from urllib.request import urlopen
+
+
 def data():
     with urlopen("https://github.com/users/amitamit10/contributions", timeout=25) as f:
         s = f.read().decode()

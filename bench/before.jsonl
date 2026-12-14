@@ -1,0 +1,12 @@
+{"scene": "day", "cpu": 29.75, "rss": 229.75, "pss": 179.54}
+{"scene": "day", "cpu": 27.77, "rss": 230.25, "pss": 180.03}
+{"scene": "day", "cpu": 27.17, "rss": 230.06, "pss": 179.96}
+{"scene": "rain", "cpu": 27.96, "rss": 230.47, "pss": 180.07}
+{"scene": "rain", "cpu": 29.36, "rss": 230.86, "pss": 180.46}
+{"scene": "rain", "cpu": 29.96, "rss": 230.73, "pss": 180.33}
+{"scene": "night", "cpu": 27.16, "rss": 228.87, "pss": 178.61}
+{"scene": "night", "cpu": 24.74, "rss": 229.07, "pss": 178.82}
+{"scene": "night", "cpu": 28.16, "rss": 228.84, "pss": 178.59}
+{"scene": "covered", "cpu": 31.35, "rss": 241.93, "pss": 166.42}
+{"scene": "covered", "cpu": 31.73, "rss": 241.76, "pss": 166.25}
+{"scene": "covered", "cpu": 30.15, "rss": 241.9, "pss": 166.39}
