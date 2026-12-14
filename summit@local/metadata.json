@@ -1,1 +1,9 @@
-{"uuid":"summit@local","name":"Summit Live","description":"Animated Summit desktop with a local clock, Jerusalem weather, solar lighting, system readings and amitamit10's public GitHub activity. Disable to restore the previous wallpaper.","shell-version":["46"],"version":3}
+{
+  "uuid": "summit@local",
+  "name": "Summit Live",
+  "description": "A living mountain landscape with solar lighting, local weather, system readings and public GitHub activity. Choose what appears in Settings.",
+  "url": "https://github.com/amitamit10/summit-live",
+  "settings-schema": "org.gnome.shell.extensions.summit",
+  "shell-version": ["46"],
+  "version": 4
+}

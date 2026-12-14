@@ -1,255 +1,257 @@
-import Cairo from 'cairo';
-import { conditions, landscape, precipitation } from './sky.js';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { Meter, read, dashboard, waves, birds } from './scene.js';
+import { optionsFrom } from './config.js';
+import { Feeds } from './feeds.js';
+import { Display } from './layers.js';
+import { Meters, cadence } from './power.js';
+import { conditions, loadArt } from './sky.js';
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+const phase = () => ((GLib.get_monotonic_time() % 24000000) / 12000000) * 2 * Math.PI;
 
 export default class Summit extends Extension {
   enable() {
-    this._cache = GLib.build_filenamev([GLib.get_user_cache_dir(), 'summit-live.json']);
-    this._meter = new Meter();
-    this._interval = 0;
-    this._meters = this._meter.sample();
-    this._stats = JSON.parse(read(this.path + '/stats.json'));
-    try {
-      const cached = JSON.parse(read(this._cache));
-      if (cached.calendar) this._stats = cached;
-    } catch {
-      /* Use the bundled snapshot until the first successful fetch. */
+    this._views = [];
+    this._connections = [];
+    this._settings = this.getSettings();
+    this._desktop = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+    this._meter = new Meters();
+    this._power = Gio.PowerProfileMonitor.dup_default();
+    this._art = loadArt(this.path);
+    this._running = true;
+    const listen = (object, signals, callback) => {
+      for (const signal of signals)
+        this._connections.push([object, object.connect(signal, callback)]);
+    };
+    const visibility = () => this._scheduleVisibility();
+    const rebuild = () => this._configure();
+    listen(this._settings, ['changed'], (_, key) => this._configure(key));
+    listen(this._desktop, ['changed::clock-format'], () => this._configure('clock-format'));
+    listen(Main.layoutManager, ['monitors-changed'], rebuild);
+    listen(this._power, ['notify::power-saver-enabled'], visibility);
+    listen(St.Settings.get(), ['notify::enable-animations'], visibility);
+    listen(Main.sessionMode, ['updated'], visibility);
+    listen(global.workspace_manager, ['active-workspace-changed'], visibility);
+    listen(
+      global.display,
+      [
+        'restacked',
+        'in-fullscreen-changed',
+        'workareas-changed',
+        'showing-desktop-changed',
+        'grab-op-end',
+        'window-visibility-updated',
+      ],
+      visibility,
+    );
+    listen(
+      global.window_manager,
+      ['size-changed', 'map', 'minimize', 'unminimize', 'destroy'],
+      visibility,
+    );
+    this._configure();
+  }
+
+  _cancel(key) {
+    if (this[key]) GLib.Source.remove(this[key]);
+    this[key] = 0;
+  }
+
+  _configure(key) {
+    const options = optionsFrom(this._settings, this._desktop, this.path);
+    if (this._model && ['motion', 'solar', 'clock-format', 'imperial'].includes(key)) {
+      const m = this._model;
+      Object.assign(m.options, options);
+      if (key === 'motion') this._setInterval(0);
+      else {
+        m.state = conditions(GLib.DateTime.new_now_local(), options.city, m.feeds.weather, options);
+        for (const view of this._views) view.repaint('face', 'weather');
+      }
+      this._sync();
+      return;
     }
-    this._city = JSON.parse(read(this.path + '/city.json'));
-    this._art = Cairo.ImageSurface.createFromPNG(this.path + '/ridges.png');
-    this._weatherCache = GLib.build_filenamev([GLib.get_user_cache_dir(), 'summit-weather.json']);
-    this._weather = null;
-    try {
-      this._weather = JSON.parse(read(this._weatherCache));
-    } catch {}
-    this._solar();
-    this._layout = Main.layoutManager;
-    this._signal = this._layout.connect('monitors-changed', () => this._build());
-    this._build();
-    this._forecast();
-    this._weatherTimer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1200, () => {
-      this._forecast();
-      return GLib.SOURCE_CONTINUE;
-    });
-    this._clock = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
-      this._tick();
-      return GLib.SOURCE_CONTINUE;
-    });
-    this._tick();
-    this._refresh();
-    this._sync = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 21600, () => {
-      this._refresh();
-      return GLib.SOURCE_CONTINUE;
+    // Switching displays or mirroring the artwork must not restart downloads.
+    const keep =
+      this._model &&
+      !['offline', 'weather', 'github', 'city', 'github-user', 'layout'].includes(key);
+    const active = keep ? this._model.feeds : null;
+    this._reset(keep);
+    const feeds =
+      active ??
+      new Feeds(this.path, options, (kind) => {
+        if (kind === 'weather') this._dirty = true;
+        else for (const view of this._views) view.repaint('github');
+        this._scheduleVisibility();
+      });
+    const now = GLib.DateTime.new_now_local();
+    const state = conditions(now, options.city, feeds.weather, options);
+    this._model = { options, feeds, art: this._art, now, state, meters: [], phase: phase() };
+    this._minute = Math.floor(now.to_unix() / 60);
+    this._second = this._sampled = 0;
+    this._dirty = false;
+    const layout = Main.layoutManager;
+    for (const monitor of layout.monitors) {
+      if (monitor.index !== layout.primaryIndex && !options.allDisplays) continue;
+      const view = new Display(monitor, this._model, () => this._scheduleVisibility());
+      this._views.push(view);
+      layout._backgroundGroup.add_child(view.root);
+    }
+    this._sync();
+  }
+
+  _scheduleVisibility() {
+    if (!this._running || this._pending) return;
+    this._pending = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+      this._pending = 0;
+      this._sync();
+      return GLib.SOURCE_REMOVE;
     });
   }
 
-  _covered() {
-    if (
-      !this._root?.mapped ||
-      Main.sessionMode.isLocked ||
-      this._layout.primaryMonitor?.inFullscreen
-    )
-      return true;
-    const w = global.display.focus_window;
-    return (
-      !!w &&
-      !Main.overview.visible &&
-      w.showing_on_its_workspace() &&
-      w.get_monitor() === this._layout.primaryIndex &&
-      w.get_maximized() === Meta.MaximizeFlags.BOTH
-    );
+  _visibility() {
+    const workspace = global.workspace_manager.get_active_workspace();
+    const windows = global.display
+      .get_tab_list(Meta.TabList.NORMAL_ALL, workspace)
+      .filter(
+        (w) =>
+          !w.minimized &&
+          w.showing_on_its_workspace() &&
+          w.get_window_type() === Meta.WindowType.NORMAL,
+      )
+      .slice(0, 24)
+      .map((w) => w.get_frame_rect());
+    this._visible = new Set();
+    for (const view of this._views) {
+      const { monitor } = view;
+      const work =
+        Main.sessionMode.isLocked || monitor.inFullscreen
+          ? null
+          : workspace.get_work_area_for_monitor(monitor.index);
+      view.exposure(work, windows);
+      for (const part of view.visible) this._visible.add(part);
+    }
+  }
+
+  _sync() {
+    this._visibility();
+    this._tick();
   }
 
   _tick() {
-    const visible = !this._covered();
-    const animate = visible && St.Settings.get().enable_animations;
-    if (visible) {
-      if (this._dirty || Math.floor(Date.now() / 60000) !== this._minute) this._solar();
-      this._meters = this._meter.sample();
-      this._panel?.queue_repaint();
+    this._cancel('_clock');
+    this._model.feeds.paused = !this._visible.size;
+    if (!this._visible.size) {
+      this._setInterval(0);
+      return;
     }
-    const s = this._state;
-    const wet = s.rain || s.snow;
-    const interval = !animate ? 0 : wet || s.night < 0.6 ? 83 : 250;
+    const model = this._model;
+    const { options, feeds } = model;
+    const stamp = nowSeconds();
+    const minute = Math.floor(stamp / 60);
+    model.now = GLib.DateTime.new_now_local();
+    if (this._dirty || this._minute !== minute) {
+      const previous = model.state;
+      this._dirty = false;
+      this._minute = minute;
+      model.state = conditions(model.now, options.city, feeds.weather, options);
+      const recolor = previous.night >= 0.47 !== model.state.night >= 0.47;
+      for (const view of this._views) view.syncEffects();
+      this._visibility();
+      for (const view of this._views) {
+        view.repaint('land', 'face', 'weather', 'weatherFX', 'stars', 'glints');
+        if (recolor) view.repaint('meters', 'seconds', 'github', 'contours');
+      }
+    }
+    if (stamp !== this._second) {
+      this._second = stamp;
+      for (const view of this._views) view.repaint('seconds');
+    }
+    if (this._visible.has('meters') || options.mode === 'auto' || options.mode === 'eco')
+      this._meter.probe(stamp);
+    if (this._visible.has('meters') && (stamp - this._sampled >= 2 || stamp < this._sampled)) {
+      this._sampled = stamp;
+      const meters = this._meter.sample();
+      const signature = meters
+        .map((m) => m.name + ':' + (m.text ?? (m.value == null ? '' : Math.round(m.value))))
+        .join('|');
+      if (signature !== model.signature) {
+        model.meters = meters;
+        model.signature = signature;
+        for (const view of this._views) view.repaint('meters');
+      }
+    }
+    feeds.update();
+    let interval = cadence(
+      options,
+      model.state,
+      this._meter.battery,
+      this._power.power_saver_enabled,
+      !St.Settings.get().enable_animations,
+    );
+    if (!this._visible.has('birds') && !this._visible.has('weatherFX')) {
+      if (
+        !this._visible.has('stars') &&
+        !this._visible.has('contours') &&
+        !this._visible.has('glints')
+      )
+        interval = 0;
+      else if (interval) interval = Math.max(interval, options.mode === 'smooth' ? 200 : 500);
+    }
+    this._setInterval(interval);
+
+    // Align to wall time, including after suspend or a system clock change.
+    const period = this._visible.has('seconds')
+      ? 1
+      : this._visible.has('meters')
+        ? 2
+        : ['auto', 'eco'].includes(options.mode)
+          ? 15
+          : 60;
+    const delay = period * 1000 - (Date.now() % (period * 1000)) + 12;
+    this._clock = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+      this._clock = 0;
+      this._tick();
+      return GLib.SOURCE_REMOVE;
+    });
+  }
+
+  _setInterval(interval) {
     if (this._interval === interval) return;
     this._interval = interval;
-    if (this._motion) GLib.Source.remove(this._motion);
-    this._motion = 0;
+    this._cancel('_motion');
     if (!interval) return;
     let frame = 0;
+    const stride = Math.max(
+      1,
+      Math.round((this._model.options.mode === 'smooth' ? 200 : 500) / interval),
+    );
     this._motion = GLib.timeout_add(GLib.PRIORITY_LOW, interval, () => {
-      if (++frame % (interval === 83 ? 4 : 2) === 0) this._sky?.queue_repaint();
-      if (this._state.night < 0.6 && !this._state.storm) this._flock?.queue_repaint();
-      if (
-        this._state.rain ||
-        this._state.snow ||
-        (this._state.night > 0.6 && this._state.clouds < 0.8)
-      )
-        this._weatherLayer?.queue_repaint();
+      const slow = frame++ % stride === 0;
+      this._model.phase = phase();
+      for (const view of this._views) view.animate(slow);
       return GLib.SOURCE_CONTINUE;
     });
   }
 
-  _solar() {
-    this._dirty = false;
-    this._minute = Math.floor(Date.now() / 60000);
-    this._state = conditions(GLib.DateTime.new_now_local(), this._city, this._weather);
-    this._land?.queue_repaint();
-    this._weatherLayer?.queue_repaint();
-    this._flock?.queue_repaint();
-    this._panel?.queue_repaint();
-  }
-
-  _forecast() {
-    if (this._fetch) return;
-    try {
-      const proc = Gio.Subprocess.new(
-        ['/usr/bin/python3', this.path + '/weather.py'],
-        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
-      );
-      this._fetch = proc;
-      proc.communicate_utf8_async(null, null, (request, res) => {
-        try {
-          const [, text] = request.communicate_utf8_finish(res);
-          if (this._fetch !== request || !request.get_successful()) return;
-          this._weather = JSON.parse(text);
-          this._dirty = true;
-          GLib.file_set_contents(this._weatherCache, text);
-        } catch (e) {
-          console.warn('Summit: weather unavailable', e);
-        } finally {
-          if (this._fetch === request) this._fetch = null;
-        }
-      });
-    } catch (e) {
-      console.warn('Summit: weather refresh unavailable', e);
-    }
-  }
-
-  _refresh() {
-    if (this._request) return;
-    try {
-      const request = Gio.Subprocess.new(
-        ['/usr/bin/python3', this.path + '/refresh.py'],
-        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
-      );
-      this._request = request;
-      request.communicate_utf8_async(null, null, (proc, res) => {
-        try {
-          const [, text] = proc.communicate_utf8_finish(res);
-          if (this._request !== proc || !proc.get_successful()) return;
-          const data = JSON.parse(text);
-          if (!data.calendar) return;
-          this._stats = data;
-          GLib.file_set_contents(this._cache, text);
-        } catch (e) {
-          console.warn('Summit: keeping cached GitHub data', e);
-        } finally {
-          if (this._request === proc) this._request = null;
-        }
-      });
-    } catch (e) {
-      console.warn('Summit: GitHub refresh unavailable', e);
-    }
-  }
-
-  _build() {
-    this._root?.destroy();
-    this._weatherLayer = this._land = this._root = this._panel = this._sky = this._flock = null;
-    const m = this._layout.primaryMonitor;
-    if (!m) return;
-    this._root = new St.Widget({ reactive: false, clip_to_allocation: true });
-    this._root.set_position(m.x, m.y);
-    this._root.set_size(m.width, m.height);
-    this._layout._backgroundGroup.add_child(this._root);
-    const scale = Math.max(m.width / 3840, m.height / 2160);
-    const dx = (m.width - 3840 * scale) / 2,
-      dy = (m.height - 2160 * scale) / 2;
-    const area = (x, y, w, h, paint, zoom = 1) => {
-      const a = new St.DrawingArea({ reactive: false });
-      a.set_position(Math.round(x), Math.round(y));
-      a.set_size(Math.ceil(w / zoom), Math.ceil(h / zoom));
-      if (zoom !== 1) a.set_scale(zoom, zoom);
-      a.connect('repaint', (widget) => {
-        const c = widget.get_context();
-        try {
-          c.scale(1 / zoom, 1 / zoom);
-          paint(c, ((GLib.get_monotonic_time() % 12000000) / 12000000) * Math.PI * 2);
-        } finally {
-          c.$dispose();
-        }
-      });
-      this._root.add_child(a);
-      return a;
-    };
-    this._land = area(0, 0, m.width, m.height, (c) => {
-      c.translate(dx, dy);
-      c.scale(scale, scale);
-      landscape(c, this._state, this._art);
-    });
-    this._sky = area(
-      0,
-      0,
-      m.width,
-      m.height / 6,
-      (c, t) => {
-        c.scale(m.width / 3840, m.height / 2160);
-        waves(c, t);
-      },
-      Math.max(1, m.width / 1280),
-    );
-    // Damage just the flight path. Precipitation has a separate, lower-resolution surface.
-    this._flock = area(dx + 1980 * scale, dy + 422 * scale, 940 * scale, 380 * scale, (c, t) => {
-      if (this._state.night < 0.6 && !this._state.storm) {
-        c.scale(scale, scale);
-        c.translate(-1980, -422);
-        birds(c, t);
-      }
-    });
-    this._weatherLayer = area(
-      dx + 1980 * scale,
-      dy,
-      1860 * scale,
-      1680 * scale,
-      (c, t) => {
-        c.scale(scale, scale);
-        precipitation(c, this._state, t);
-      },
-      Math.max(1, scale * 4),
-    );
-    const s = Math.min(m.width / 3840, m.height / 2160);
-    this._panel = area(m.width * 0.072, m.height * 0.151 - 98 * s, 1320 * s, 1088 * s, (c) => {
-      c.scale(s, s);
-      c.translate(-276, -228);
-      dashboard(c, GLib.DateTime.new_now_local(), this._meters, this._stats, this._state);
-    });
+  _reset(keepFeeds = false) {
+    this._setInterval(0);
+    this._cancel('_clock');
+    if (!keepFeeds) this._model?.feeds.stop();
+    for (const view of this._views) view.destroy();
+    this._views = [];
+    this._cancel('_pending');
+    this._model = null;
   }
 
   disable() {
-    for (const id of [this._motion, this._clock, this._sync, this._weatherTimer])
-      if (id) GLib.Source.remove(id);
-    this._motion = 0;
-    this._interval = 0;
-    this._fetch?.force_exit();
-    this._fetch = null;
-    this._art = null;
-    this._request?.force_exit();
-    this._request = null;
-    this._layout.disconnect(this._signal);
-    this._root?.destroy();
-    this._weatherLayer =
-      this._land =
-      this._root =
-      this._panel =
-      this._sky =
-      this._flock =
-      this._layout =
-        null;
+    this._running = false;
+    for (const [source, id] of this._connections) source.disconnect(id);
+    this._connections = [];
+    this._reset();
+    this._meter = this._power = this._settings = this._desktop = this._art = this._visible = null;
   }
 }

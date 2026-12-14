@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.summit" path="/org/gnome/shell/extensions/summit/">
+    <key name="layout" type="s">
+      <choices><choice value="full"/><choice value="clock"/><choice value="art"/></choices>
+      <default>'full'</default>
+    </key>
+    <key name="motion" type="s">
+      <choices><choice value="auto"/><choice value="eco"/><choice value="smooth"/><choice value="still"/></choices>
+      <default>'auto'</default>
+    </key>
+    <key name="clock-format" type="s">
+      <choices><choice value="system"/><choice value="12h"/><choice value="24h"/></choices>
+      <default>'system'</default>
+    </key>
+    <key name="mirror" type="b"><default>false</default></key>
+    <key name="contours" type="b"><default>true</default></key>
+    <key name="seconds" type="b"><default>true</default></key>
+    <key name="solar" type="b"><default>true</default></key>
+    <key name="meters" type="b"><default>true</default></key>
+    <key name="weather" type="b"><default>true</default></key>
+    <key name="imperial" type="b"><default>false</default></key>
+    <key name="github" type="b"><default>true</default></key>
+    <key name="github-user" type="s"><default>'amitamit10'</default></key>
+    <key name="city" type="(sdd)"><default>('Jerusalem', 31.78, 35.22)</default></key>
+    <key name="all-displays" type="b"><default>false</default></key>
+    <key name="offline" type="b"><default>false</default></key>
+  </schema>
+</schemalist>

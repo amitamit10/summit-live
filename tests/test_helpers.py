@@ -1,0 +1,117 @@
+"""Offline contracts for the two short-lived network helpers."""
+
+import sys
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "summit@local"))
+import weather
+import refresh
+
+
+def html(days=365, skip=None):
+    start = date(2025, 7, 4)
+    cells = [
+        f'<td data-level="{n%5}" data-date="{start+timedelta(days=n)}"></td>'
+        for n in range(days)
+        if n != skip
+    ]
+    return "<h2>3,241 contributions in the last year</h2>" + "".join(cells)
+
+
+class CalendarTests(unittest.TestCase):
+    def test_calendar_is_complete(self):
+        for days in [365, 366, 367]:
+            values, total = refresh.parse(html(days))
+            self.assertEqual(len(values), days)
+            self.assertEqual(total, "3,241")
+            self.assertEqual(values["2025-07-08"], "4")
+
+    def test_missing_or_malformed_data_keeps_the_old_value(self):
+        for result in [
+            html(366, 7),
+            html(320),
+            html(368),
+            html().replace("year", "month"),
+            "",
+        ]:
+            with self.assertRaises(ValueError):
+                refresh.parse(result)
+
+    @patch("refresh.fetch")
+    def test_only_public_endpoints(self, fetch):
+        fetch.side_effect = [html(), '{"public_repos":87}']
+        self.assertEqual(refresh.data("octo-1")["repos"], 87)
+        self.assertEqual(
+            [call.args[0] for call in fetch.call_args_list],
+            [
+                "https://github.com/users/octo-1/contributions",
+                "https://api.github.com/users/octo-1",
+            ],
+        )
+
+    @patch("refresh.fetch")
+    def test_invalid_login_never_fetches(self, fetch):
+        for value in ("-abc", "a/b", "a--b", "a?", "a-", "a" * 40, " "):
+            with self.assertRaises(ValueError):
+                refresh.data(value)
+        fetch.assert_not_called()
+
+
+class ForecastTests(unittest.TestCase):
+    city = {"name": "Example", "lat": 31.3, "lon": -121.2}
+
+    @patch("weather.get")
+    def test_search_limits(self, get):
+        for query in ("x", " " * 81):
+            with self.assertRaises(ValueError):
+                weather.search(query)
+        get.assert_not_called()
+        get.return_value = {
+            "results": [
+                dict(
+                    name="Example", latitude=31.30002, longitude=-121.2002, country="US"
+                )
+            ]
+        }
+        self.assertEqual(weather.search("Example"), [dict(**self.city, region="US")])
+        self.assertEqual(get.call_args.args[1]["count"], 6)
+
+    @patch("weather.get")
+    @patch("weather.time.time", return_value=123456)
+    def test_forecast_in_utc_and_city_not_sent(self, now, get):
+        get.return_value = {
+            "current": {"time": 123456},
+            "hourly": {"time": [125000, 128600], "precipitation_probability": [2, 85]},
+        }
+        result = weather.weather(self.city)
+        self.assertEqual(result["city"], self.city)
+        self.assertEqual(result["forecast"], [(125000, 2), (128600, 85)])
+        endpoint, query = get.call_args.args
+        self.assertEqual(endpoint, "https://api.open-meteo.com/v1/forecast")
+        self.assertEqual(
+            set(query),
+            {
+                "latitude",
+                "longitude",
+                "current",
+                "hourly",
+                "forecast_hours",
+                "timeformat",
+            },
+        )
+        self.assertEqual(query["timeformat"], "unixtime")
+
+    @patch("weather.get")
+    @patch("weather.time.time", return_value=123456)
+    def test_bad_coordinates_or_stale_reports(self, now, get):
+        for lat, lon in [(91, 0), (0, 181), (-91, 0), (0, -181)]:
+            with self.assertRaises(ValueError):
+                weather.weather(dict(name="Test", lat=lat, lon=lon))
+        get.assert_not_called()
+        for t in (117999, 124357):
+            get.return_value = {"current": {"time": t}}
+            with self.assertRaises(ValueError):
+                weather.weather(self.city)

@@ -1,200 +1,257 @@
 import Cairo from 'cairo';
+import { clamp } from './solar.js';
+export { conditions } from './solar.js';
+
 const pi = Math.PI,
-  rad = pi / 180;
-const clamp = (x) => Math.max(0, Math.min(1, x));
-function mix(a, b, f) {
+  tau = 2 * pi;
+export function mix(a, b, f) {
   return [16, 8, 0].reduce(
-    (v, k) => v * 256 + Math.round(((a >> k) & 255) * (1 - f) + ((b >> k) & 255) * f),
+    (n, k) => n * 256 + Math.round(((a >> k) & 255) * (1 - f) + ((b >> k) & 255) * f),
     0,
   );
 }
 function rgb(n) {
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
-function paint(c, n, a = 1) {
-  c.setSourceRGBA(...rgb(n), a);
+export function paint(c, v, a = 1) {
+  c.setSourceRGBA(...rgb(v), a);
 }
 function circle(c, x, y, r) {
-  c.arc(x, y, r, 0, 2 * pi);
+  c.arc(x, y, r, 0, tau);
   c.fill();
 }
 function rand(i) {
-  const a = Math.sin(i * 137.34) * 76543.3;
+  const a = Math.sin(i * 137.34 + 3.75) * 76543.3;
   return a - Math.floor(a);
 }
+// Sample soft radial light once on a small grid. Scaling the smooth texture
+// avoids evaluating a radial gradient across a million pixels in Shell.
+const lights = new Map();
+function glow(c, x, y, r, col, alpha) {
+  if (alpha < 0.003) return;
+  const size = 160;
+  let texture = lights.get(col);
+  if (!texture) {
+    texture = new Cairo.ImageSurface(Cairo.Format.ARGB32, size, size);
+    const ctx = new Cairo.Context(texture);
+    const half = size / 2;
+    const light = new Cairo.RadialGradient(half, half, 0, half, half, half);
+    light.addColorStopRGBA(0, ...rgb(col), 1);
+    light.addColorStopRGBA(1, ...rgb(col), 0);
+    ctx.setSource(light);
+    ctx.paint();
+    ctx.$dispose();
+    lights.set(col, texture);
+  }
+  c.save();
+  c.translate(x - r, y - r);
+  c.scale((2 * r) / size, (2 * r) / size);
+  c.rectangle(0, 0, size, size);
+  c.clip();
+  c.setSourceSurface(texture, 0, 0);
+  c.paintWithAlpha(alpha);
+  c.restore();
+}
 
-// NOAA fractional-year approximation. Use UTC, so DST needs no manual adjustment.
-export function conditions(now, city, w) {
-  const utc = now.to_utc();
-  const h = utc.get_hour() + utc.get_minute() / 60;
-  const g = ((2 * pi) / 365) * (utc.get_day_of_year() - 1 + (h - 12) / 24);
-  const eq =
-    229.18 *
-    (0.000075 +
-      0.001868 * Math.cos(g) -
-      0.032077 * Math.sin(g) -
-      0.014615 * Math.cos(2 * g) -
-      0.040849 * Math.sin(2 * g));
-  const dec =
-    0.006918 -
-    0.399912 * Math.cos(g) +
-    0.070257 * Math.sin(g) -
-    0.006758 * Math.cos(2 * g) +
-    0.000907 * Math.sin(2 * g) -
-    0.002697 * Math.cos(3 * g) +
-    0.00148 * Math.sin(3 * g);
-  const ha = (h * 15 + city.lon + eq / 4 - 180) * rad;
-  const lat = city.lat * rad;
-  const elevation =
-    Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha)) / rad;
-  const peak = Math.max(1, 90 - Math.abs(city.lat - dec / rad));
-  const height = clamp(elevation / peak);
-  const night = clamp((2 - elevation) / 10);
-  const dusk = 1 - clamp(Math.abs(elevation - 1) / 16);
-  if (!w || Math.abs(now.to_unix() - w.time) > 5400 || w.city?.name !== city.name) w = null;
-  const code = w?.weather_code ?? -1;
-  const snow = (code >= 71 && code <= 77) || code === 85 || code === 86;
-  const storm = code >= 95;
-  const rain = code >= 51 && !snow;
-  const fog = code === 45 || code === 48;
-  const description = storm
-    ? 'Thunderstorms'
-    : snow
-      ? 'Snow'
-      : rain
-        ? code < 60
-          ? 'Drizzle'
-          : 'Rain'
-        : fog
-          ? 'Fog'
-          : (['Clear', 'Mostly clear', 'Partly cloudy', 'Overcast'][code] ?? 'Cloudy');
-  const clouds = Math.max(fog || rain || snow ? 0.82 : 0, (w?.cloud_cover ?? 0) / 100);
-  const wind = w?.wind_speed_10m ?? 0;
-  const label = w
-    ? city.name +
-      '   ·   ' +
-      Math.round(w.temperature_2m) +
-      '°C   ·   ' +
-      description +
-      '   ·   ' +
-      Math.round(wind) +
-      ' km/h'
-    : '';
+export function palette(s) {
+  const { night: n, dusk: d, clouds: k } = s;
+  const dark = n >= 0.47;
   return {
-    height,
-    night,
-    dusk,
-    clouds,
-    fog,
-    rain,
-    snow,
-    storm,
-    wind,
-    label,
-    elevation,
-    drift: -Math.sin((w?.wind_direction_10m ?? 270) * rad),
-    east: Math.sin(ha),
+    dark,
+    ink: dark ? 0xfff1dc : 0x122e32,
+    muted: dark ? 0xc3d7d3 : 0x345155,
+    accent: dark ? 0xffb294 : 0x9c3625,
+    track: dark ? 0x486074 : 0xc2bfa8,
+    sky: mix(mix(mix(0xf8eedb, 0xf9cec1, d), 0xa0bcc1, k * 0.74), 0x0e1e33, n),
+    horizon: mix(mix(mix(0xf8e7c9, 0xff9960, d), 0xd1d9cd, k * 0.69), 0x53647a, n),
+    lake: mix(mix(0xa4b9af, 0xef9d6c, d), 0x2c475a, n),
+    sun: mix(0xd94b31, 0xf65e2a, d),
   };
 }
 
-export function landscape(c, s, art) {
-  const { night: n, dusk: d, clouds: k } = s;
-  const top = mix(mix(mix(0xf5ebd6, 0xf5b189, d), 0x9dafb3, k * 0.84), 0x102038, n);
-  const horizon = mix(mix(mix(0xf5ead1, 0xff9357, d), 0xc8d2cc, k * 0.66), 0x556480, n);
-  const gradient = new Cairo.LinearGradient(0, 0, 0, 1530);
-  gradient.addColorStopRGB(0, ...rgb(top));
-  gradient.addColorStopRGB(1, ...rgb(horizon));
-  c.setSource(gradient);
-  c.paint();
-  if (n > 0)
-    for (let i = 0; i < 300; i++) {
-      if (rand(i + 36) < 0.45 && rand(i + 78) > 0.16) continue;
-      paint(c, 0xfff3d3, n * (1 - k) * (0.3 + rand(i + 3) * 0.7));
-      circle(c, rand(i + 36) * 3840, rand(i + 78) * 1260, rand(i + 10) * 3 + 0.8);
-    }
-  const x = 2770 + 345 * s.east,
-    y = 1180 - 526 * Math.sqrt(s.height) + Math.max(0, -s.elevation) * 39;
-  paint(c, mix(0xd6472e, 0xf65426, d), (1 - n) * (1 - 0.63 * k));
-  circle(c, x, y, 490);
-  if (n > 0) {
-    const mx = 2820 - 240 * s.east,
-      my = 500 + 360 * (1 - n);
-    const halo = new Cairo.RadialGradient(mx, my, 130, mx, my, 515);
-    halo.addColorStopRGBA(0, 1, 0.92, 0.7, 0.21 * n);
-    halo.addColorStopRGBA(1, 1, 0.92, 0.7, 0);
-    c.setSource(halo);
-    c.paint();
-    paint(c, 0xffedc7, n * (1 - 0.55 * k));
-    circle(c, mx, my, 194);
-    for (let i = 1; i < 24; i++) {
-      paint(c, 0xab8e79, 0.09 * n);
-      circle(c, mx + 104 * Math.sin(i * 8), my + 119 * Math.cos(3 * i), 10 + rand(i) * 27);
-    }
-  }
-  // Long, broken bands of cloud across the print.
-  for (let i = 0; i < 68 * k; i++) {
-    const x = rand(i + 17) * 2300 + 1600,
-      y = 260 + rand(i + 12) * 870;
-    paint(c, mix(0xfaf1de, 0x4f6080, n), (0.16 + 0.35 * k) * clamp((x - 1250) / 700));
-    c.moveTo(Math.max(1630, x - 720), y);
-    c.lineTo(Math.max(1650, x + 400), y - 7);
-    c.lineTo(Math.max(1630, x + 40), y - 12 - rand(i) * 31);
-    c.closePath();
-    c.fill();
-  }
+function moon(c, s, x, y, r) {
+  // Trace the limb and projected terminator. The moon is a visual
+  // counterpart to the sun; its position is intentionally illustrative.
+  const { phase, night: n, clouds: k } = s;
+  const alpha = n * (1 - 0.48 * k);
+  const amount = (1 - Math.cos(phase * tau)) * 0.5;
+  const dir = (phase < 0.5 ? 1 : -1) * (s.south ? -1 : 1);
+  glow(c, x, y, r * 3.3, 0xffdfa0, alpha * (0.08 + 0.23 * amount));
+  paint(c, 0xbcc9dc, 0.13 * alpha);
+  circle(c, x, y, r);
   c.save();
-  c.translate(0, 720);
-  c.scale(3840 / art.getWidth(), 1440 / art.getHeight());
-  c.setSourceSurface(art, 0, 0);
-  c.paint();
-  paint(c, 0x0b1731, 0.54 * n + 0.09 * k);
-  c.maskSurface(art, 0, 0);
-  c.restore();
-  // Keep the text readable during the short twilight transition.
-  if (n > 0 && n < 1) {
-    const shade = new Cairo.LinearGradient(0, 0, 2040, 0);
-    const tint = n > 0.52 ? 0x0b1930 : 0xffebc8;
-    shade.addColorStopRGBA(0, ...rgb(tint), 0.62 * Math.sin(n * pi));
-    shade.addColorStopRGBA(0.72, ...rgb(tint), 0.56 * Math.sin(n * pi));
-    shade.addColorStopRGBA(1, ...rgb(tint), 0);
-    c.setSource(shade);
-    c.paint();
+  c.translate(x, y);
+  c.scale(dir, 1);
+  for (let i = 0; i <= 96; i++) {
+    let a = (i / 96 - 0.5) * pi;
+    c.lineTo(r * Math.cos(a), r * Math.sin(a));
   }
-  if (s.fog) {
-    const mist = new Cairo.LinearGradient(0, 710, 0, 1940);
-    for (const [pos, a] of [
-      [0, 0],
-      [0.49, 0.58],
-      [1, 0],
-    ])
-      mist.addColorStopRGBA(pos, ...rgb(horizon), a);
-    c.setSource(mist);
-    c.paint();
+  for (let i = 96; i >= 0; i--) {
+    let a = (i / 96 - 0.5) * pi;
+    c.lineTo(Math.cos(tau * phase) * r * Math.cos(a), r * Math.sin(a));
+  }
+  c.closePath();
+  c.clip();
+  paint(c, 0xffefcd, alpha);
+  c.paint();
+  for (let i = 1; i < 30; i++) {
+    paint(c, 0xbe924d, 0.065 * alpha);
+    circle(c, r * 0.69 * Math.sin(i * 8), r * 0.66 * Math.cos(3 * i), r * (0.02 + rand(i) * 0.2));
+  }
+  c.restore();
+}
+
+function clouds(c, s, pal) {
+  // Layered banks of hand-cut, tapered horizontal strokes.
+  for (let i = 0; i < 4 + Math.round(14 * s.clouds); i++) {
+    const x = 1900 + rand(i + 121) * 1850;
+    const y = 300 + rand(i + 75) * 720;
+    const w = 180 + rand(20 + i) * 460;
+    const base = pal.dark ? 0x60708c : mix(0xfff7de, 0x718699, s.clouds * 0.44);
+    const a = (0.29 + s.clouds * 0.3) * (0.45 + rand(i)) * (1 - s.night * 0.55);
+    for (let j = 0; j < 5; j++) {
+      const off = rand(813 + i * 5 + j);
+      const left = Math.max(1660, x - w * (0.21 + off * 0.7));
+      const right = x + w * (0.55 + rand(j + 56 + i));
+      const cy = y + j * 13;
+      paint(c, base, a * (1 - j * 0.12));
+      c.moveTo(left, cy);
+      c.curveTo(left + w * 0.13, cy - 6, x - 15, cy - 18 * off, right, cy - 3);
+      c.lineTo(left + w * 0.32, cy + 4);
+      c.closePath();
+      c.fill();
+    }
   }
 }
-export function precipitation(c, s, t) {
-  if (s.night > 0.6 && s.clouds < 0.8) {
-    for (let i = 1; i < 36; i++) {
-      paint(c, 0xfaf7df, (0.42 + 0.39 * Math.sin(2 * t + i)) * (1 - s.clouds));
-      circle(c, rand(i + 12) * 1840, rand(i + 6) * 790, 2 + rand(i + 5) * 2);
-    }
+
+function lake(c, s, pal, lightX) {
+  const lake = new Cairo.LinearGradient(0, 1450, 0, 1770);
+  lake.addColorStopRGB(0, ...rgb(mix(pal.lake, pal.horizon, 0.7)));
+  lake.addColorStopRGB(1, ...rgb(mix(pal.lake, 0x0e3b43, 0.42)));
+  c.setSource(lake);
+  c.rectangle(0, 1454, 3840, 710);
+  c.fill();
+  const tint = pal.dark ? 0xbad6eb : 0xffdc9d;
+  const strength = (1 - s.clouds * 0.75) * (1 - s.night * 0.56);
+  for (let i = 0; i < 560; i++) {
+    const x = rand(i) * 3840,
+      y = 1460 + rand(i + 7) * 340;
+    paint(c, i % 2 ? pal.horizon : 0x1f494b, rand(i + 19) * 0.5);
+    c.rectangle(x, y, 8 + rand(i + 2) * 144, 1 + (i % 4));
+    c.fill();
   }
-  if (!s.rain && !s.snow) return;
-  paint(c, 0xf5fbff, s.snow ? 0.87 : 0.56);
-  c.setLineWidth(3);
-  for (let i = 0; i < (s.storm ? 370 : 210); i++) {
-    const y = ((rand(i + 12) + (t / (2 * pi)) * (s.snow ? 1 : 6)) % 1) * 1680;
-    const x =
-      (rand(i + 48) * 1860 +
-        y * 0.009 * Math.min(s.wind, 65) * s.drift +
-        1860 +
-        32 * Math.sin(i + 2 * t)) %
-      1860;
-    if (s.snow) circle(c, x, y, 3 + rand(i) * 6);
-    else {
-      c.moveTo(x, y);
-      c.lineTo(x + s.drift * Math.min(26, s.wind * 0.55), y + 42);
-      c.stroke();
-    }
+  for (let j = 0; j < 86; j++) {
+    const width = 14 + rand(j + 5) * (196 - j * 1.6);
+    const x = lightX - width / 2 + (rand(j) - 0.5) * (64 + j * 0.6);
+    paint(c, tint, strength * (0.3 + rand(j + 40) * 0.68));
+    c.rectangle(x, 1460 + j * 3, width, 1 + (j % 3));
+    c.fill();
   }
+}
+
+export function loadArt(path) {
+  return {
+    ridges: Cairo.ImageSurface.createFromPNG(path + '/ridges.png'),
+    grain: Cairo.ImageSurface.createFromPNG(path + '/grain.png'),
+  };
+}
+
+export function lightsAt(s, aspect) {
+  const x = Math.min(2770 + 345 * s.east, 3670 - 505 * aspect);
+  const mx = 2830 - 250 * s.east,
+    my = 530 + 310 * (1 - s.night);
+  return { x, mx, my, reflection: s.night > 0.5 ? mx : x };
+}
+
+export function landscape(c, s, art, aspect = 1, portrait = false) {
+  const pal = palette(s);
+  const { night: n, dusk: d, clouds: k } = s;
+  const gradient = new Cairo.LinearGradient(0, 0, 0, 1460);
+  gradient.addColorStopRGB(0, ...rgb(pal.sky));
+  gradient.addColorStopRGB(1, ...rgb(pal.horizon));
+  c.setSource(gradient);
+  c.paint();
+  const { x, mx, my, reflection } = lightsAt(s, aspect);
+  const size = Math.min(1, 1.22 / aspect);
+  const y = 1170 - 513 * Math.sqrt(s.height) + Math.max(0, -s.elevation) * 44;
+  if (n < 1) {
+    c.save();
+    c.translate(x, y);
+    c.scale(aspect * size, size);
+    c.translate(-x, -y);
+    glow(c, x, y, 1220, 0xff9d4d, (0.13 + 0.38 * d) * (1 - k * 0.9));
+    paint(c, pal.sun, (1 - n) * (1 - 0.68 * k));
+    circle(c, x, y, 486);
+    for (let i = 1; i < 26; i++) {
+      const dy = 65 + rand(i + 21) * 295;
+      const start = x - 405 + rand(i + 15) * 550;
+      paint(c, pal.horizon, (1 - n) * 0.81);
+      c.moveTo(start, y + dy);
+      c.lineTo(start + rand(i + 10) * 430, y + dy - 5);
+      c.lineTo(start + 70, y + dy + rand(i) * 6);
+      c.fill();
+    }
+    c.restore();
+  }
+  if (n > 0) {
+    for (let i = 0; i < 375; i++) {
+      const sx = rand(i + 36) * 3840,
+        sy = rand(i + 78) * 1280;
+      if (sx < 1720 || Math.hypot((sx - mx) / aspect, sy - my) < 213) continue;
+      paint(c, 0xfff3d3, n * (1 - k) * (0.33 + rand(i + 3) * 0.65));
+      circle(c, sx, sy, rand(i + 10) * 2.6 + 1.3);
+    }
+    c.save();
+    c.translate(mx, my);
+    c.scale(aspect, 1);
+    c.translate(-mx, -my);
+    moon(c, s, mx, my, 205);
+    c.restore();
+  }
+  clouds(c, s, pal);
+  // The clock always sits on quiet sky, including dusk and storm scenes.
+  const shade = portrait
+    ? new Cairo.LinearGradient(0, -800, 0, 700)
+    : new Cairo.LinearGradient(0, 0, 2520, 0);
+  const tint = pal.dark ? 0x0e2238 : 0xffedd0;
+  const a = Math.min(0.88, 0.05 + 0.72 * Math.sin(n * pi) + 0.15 * k + 0.08 * d);
+  shade.addColorStopRGBA(0, ...rgb(tint), a);
+  shade.addColorStopRGBA(portrait ? 0.44 : 0.48, ...rgb(tint), a * 0.98);
+  shade.addColorStopRGBA(0.78, ...rgb(tint), a * 0.35);
+  shade.addColorStopRGBA(1, ...rgb(tint), 0);
+  c.setSource(shade);
+  c.paint();
+
+  lake(c, s, pal, reflection);
+  c.save();
+  c.translate(0, 720);
+  c.scale(3840 / art.ridges.getWidth(), 1440 / art.ridges.getHeight());
+  c.rectangle(0, 0, art.ridges.getWidth(), art.ridges.getHeight());
+  c.clip();
+  c.setSourceSurface(art.ridges, 0, 0);
+  c.paint();
+  if (n > 0 || k > 0) {
+    paint(c, 0x081733, 0.62 * n + 0.08 * k);
+    c.maskSurface(art.ridges, 0, 0);
+  }
+  c.restore();
+  if (s.fog || k > 0.5) {
+    const fog = new Cairo.LinearGradient(0, 650, 0, 1900);
+    for (const [pos, alpha] of [
+      [0, 0],
+      [0.4, s.fog ? 0.66 : k * 0.22],
+      [1, 0],
+    ])
+      fog.addColorStopRGBA(pos, ...rgb(pal.horizon), alpha);
+    c.setSource(fog);
+    c.paint();
+  }
+  c.save();
+  c.identityMatrix();
+  const pattern = new Cairo.SurfacePattern(art.grain);
+  pattern.setExtend(Cairo.Extend.REPEAT);
+  pattern.setFilter(Cairo.Filter.NEAREST);
+  c.setSource(pattern);
+  c.paint();
+  c.restore();
 }

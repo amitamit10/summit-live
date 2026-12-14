@@ -1,13 +1,29 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-original=$(mktemp -d)
-trap 'rm -rf -- "$original"' EXIT
-git archive baseline-v2 summit@local | tar -x -C "$original"
-for version in before after; do
-    dir=summit@local
-    if [ "$version" = before ]; then dir="$original/summit@local"; fi
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+git archive v3.0.0 summit@local | tar -x -C "$tmp"
+# Freeze the current source for all trials, including the Eco setting.
+cp -r summit@local "$tmp/current"
+out=${1:-bench/results}
+mkdir -p "$out"
+export SUMMIT_SAMPLES=4
+profiles=(v3 v4 eco)
+for round in 1 2 3; do
+    export SUMMIT_ROUND="$round"
     for scene in day rain night covered; do
-        SUMMIT_SCENE="$scene" bench/run.sh "$dir"
-    done | tee "bench/$version.jsonl"
+        for step in 0 1 2; do
+            profile=${profiles[$(((round - 1 + step) % 3))]}
+            dir="$tmp/current"
+            if [ "$profile" = v3 ]; then dir="$tmp/summit@local"; fi
+            echo "Round $round · $scene · $profile" >&2
+            SUMMIT_PROFILE="$profile" SUMMIT_SCENE="$scene" bench/run.sh "$dir" |
+                tee -a "$tmp/$profile.jsonl"
+        done
+    done
 done
+for name in "${profiles[@]}"; do
+    cp "$tmp/$name.jsonl" "$out/$name.jsonl"
+done
+python3 bench/report.py "$out"

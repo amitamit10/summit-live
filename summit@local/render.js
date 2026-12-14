@@ -1,0 +1,78 @@
+import GLib from 'gi://GLib';
+import { waves, birds, artTransform, strips, strip, composition } from './scene.js';
+import { conditions, landscape } from './sky.js';
+import { glints, stars, precipitation } from './motion.js';
+
+export function draw(c, width, height, art, now, city, weather, options, meters, stats, t) {
+  const state = conditions(now, city, weather, options),
+    box = composition(width, height, options);
+  c.save();
+  c.save();
+  artTransform(c, box, options);
+  landscape(c, state, art, box.sy / box.sx, box.portrait);
+  if (state.night < 0.6 && !state.storm) birds(c, t);
+  glints(c, state, t, box.sy / box.sx);
+  c.translate(1980, 0);
+  stars(c, state, t, box.sy / box.sx);
+  precipitation(c, state, t);
+  c.restore();
+  if (options.contours) {
+    c.save();
+    c.scale(width / 3840, Math.min(width / 2700, height / 2160));
+    c.translate(18 * Math.sin(t / 2), 6 * Math.cos(t / 2));
+    waves(c, state.night >= 0.47);
+    c.restore();
+  }
+  c.translate(box.px, box.py);
+  c.scale(box.scale, box.scale);
+  for (const [part, x, y, w, h] of strips(options)) {
+    c.save();
+    c.translate(x, y);
+    c.rectangle(0, 0, w, h);
+    c.clip();
+    strip(c, part, now, meters, stats, state, options);
+    c.restore();
+  }
+  c.restore();
+}
+
+// A fixed place and time keep the lighting examples reproducible in any time
+// zone. No preview needs to make a request, even during a cold start.
+export const scenarios = [
+  ['Sunrise', 6, 39, 1, 15, 9],
+  ['Daylight', 12, 15, 0, 6, 19],
+  ['Rain', 14, 32, 63, 96, 12],
+  ['Moonlight', 22, 10, 0, 0, 6],
+  ['Fog', 9, 14, 45, 88, 11],
+  ['Snow', 11, 24, 73, 96, 0],
+  ['Twilight', 17, 2, 2, 30, 13],
+];
+
+export function example(index) {
+  const [, h, min, code, cloud, temp] = scenarios[index];
+  const city = { name: 'Jerusalem', lat: 31.78, lon: 35.22 };
+  const now = GLib.DateTime.new(
+    GLib.TimeZone.new_identifier('Asia/Jerusalem'),
+    2026,
+    12,
+    15,
+    h,
+    min,
+    26,
+  );
+  const weather = {
+    city,
+    time: now.to_unix(),
+    weather_code: code,
+    cloud_cover: cloud,
+    temperature_2m: temp,
+    wind_speed_10m: code === 63 ? 22 : 7,
+    wind_direction_10m: 240,
+  };
+  const meters = [
+    { name: 'CPU', value: 8 },
+    { name: 'Memory', value: 64 },
+    { name: 'Charging', value: 78 },
+  ];
+  return { now, city, weather, meters };
+}

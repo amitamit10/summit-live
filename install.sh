@@ -1,23 +1,64 @@
 #!/usr/bin/env bash
-set -eu
+set -euo pipefail
 cd -- "$(dirname -- "$0")"
+if [ "$#" -gt 1 ] || { [ "$#" = 1 ] && [ "$1" != --offline ]; }; then
+    echo 'Usage: bash install.sh [--offline]' >&2
+    exit 2
+fi
 if ! gnome-shell --version | grep -q ' 46\.'; then
-    echo 'Summit Live requires GNOME Shell 46.'
+    echo 'Summit Live requires GNOME Shell 46.' >&2
+    exit 1
+fi
+if [ ! -x /usr/bin/python3 ] || ! command -v gnome-extensions >/dev/null; then
+    echo 'Install Python 3 and the GNOME Extensions CLI first.' >&2
     exit 1
 fi
 if [ ! -f ./summit@local.shell-extension.zip ]; then
     ./build.sh
     cd dist
 fi
-if [ -d "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/summit@local" ]; then
+
+ext="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/summit@local"
+update=no
+city=""
+if [ -d "$ext" ]; then
+    update=yes
+    # Earlier releases kept the chosen location in the extension directory.
+    city=$(cat "$ext/city.json" 2>/dev/null || true)
     gnome-extensions install --force ./summit@local.shell-extension.zip
-    echo 'Update staged. Sign out and back in, then enable Summit Live in Extensions.'
-    exit 0
+else
+    gnome-extensions install ./summit@local.shell-extension.zip
 fi
-gnome-extensions install ./summit@local.shell-extension.zip
-if gnome-extensions info summit@local >/dev/null 2>&1; then
+
+export GSETTINGS_SCHEMA_DIR="$ext/schemas"
+if [ "${1:-}" = --offline ]; then
+    gsettings set org.gnome.shell.extensions.summit offline true
+    echo 'Offline mode is on. You can change this in Preferences.'
+fi
+if [ -n "${city:-}" ]; then
+    /usr/bin/python3 - "$city" <<'PY' || echo 'Select your city in Preferences.'
+import json, sys
+from gi.repository import Gio, GLib
+
+try:
+    old = json.loads(sys.argv[1])
+    name, lat, lon = old["name"].strip(), float(old["lat"]), float(old["lon"])
+    if 0 < len(name) <= 80 and abs(lat) <= 90 and abs(lon) <= 180:
+        prefs = Gio.Settings.new("org.gnome.shell.extensions.summit")
+        if prefs.get_user_value("city") is None:
+            prefs.set_value("city", GLib.Variant("(sdd)", (name, lat, lon)))
+            Gio.Settings.sync()
+except (ValueError, KeyError, TypeError, AttributeError):
+    print("Select your city in Preferences.")
+PY
+fi
+
+if [ "$update" = yes ]; then
+    echo 'Update staged. Sign out and back in, then enable Summit Live in Extensions.'
+elif gnome-extensions info summit@local >/dev/null 2>&1; then
     gnome-extensions enable summit@local
     gnome-extensions info summit@local
 else
     echo 'Installed. Sign out and back in, then enable Summit Live in Extensions.'
 fi
+echo 'Open settings with gnome-extensions prefs summit@local'
