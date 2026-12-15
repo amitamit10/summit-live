@@ -102,6 +102,7 @@ function preview(window, page, snapshot, path) {
       feeds.github,
       0.55,
       sample?.extra ?? telemetry.data,
+      sample ? undefined : feeds.place,
     );
   }
   canvas.set_draw_func((widget, c, w, h) => picture(c, w, h, false));

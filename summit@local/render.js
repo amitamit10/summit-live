@@ -3,7 +3,21 @@ import { waves, artTransform, panels, strip, composition } from './scene.js';
 import { conditions, landscape } from './sky.js';
 import { birds, glints, stars, precipitation } from './motion.js';
 
-export function draw(c, width, height, art, now, city, weather, options, meters, stats, t, extra) {
+export function draw(
+  c,
+  width,
+  height,
+  art,
+  now,
+  city,
+  weather,
+  options,
+  meters,
+  stats,
+  t,
+  extra,
+  place,
+) {
   const state = conditions(now, city, weather, options),
     box = composition(width, height, options);
   c.save();
@@ -23,7 +37,7 @@ export function draw(c, width, height, art, now, city, weather, options, meters,
     waves(c, state.night >= 0.47);
     c.restore();
   }
-  const model = { art, now, state, meters, options, extra, feeds: { github: stats } };
+  const model = { art, now, state, meters, options, extra, feeds: { github: stats, place } };
   for (const panel of panels(box, options)) {
     const { x, y, w, h, scale } = panel;
     c.save();

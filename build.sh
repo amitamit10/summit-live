@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p dist
 glib-compile-schemas --strict summit@local/schemas
-GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR="$PWD/summit@local/schemas" gjs -m checks.js
+# The fixtures include literal AM/PM strings. Only the tests use this locale.
+LC_ALL=C GSETTINGS_BACKEND=memory GSETTINGS_SCHEMA_DIR="$PWD/summit@local/schemas" gjs -m checks.js
 python3 -m unittest discover -s tests
 pack=''
 if [ "${1:-}" = --art ]; then

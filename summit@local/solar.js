@@ -195,7 +195,12 @@ export function conditions(now, city, w, options = {}) {
         const local = GLib.DateTime.new_from_unix_utc(time).to_timezone(now.get_timezone());
         outlook.push({
           time,
-          label: options.twelve ? local.format('%I %p').replace(/^0/, '') : local.format('%H:%M'),
+          // Forecast timestamps are UTC hours. The matching local time can
+          // land on :15, :30 or :45 in zones with fractional offsets.
+          label:
+            options.twelve && local.get_minute() === 0
+              ? local.format('%I %p').replace(/^0/, '')
+              : formatTime(local, options.twelve),
           degrees: degrees(temp, imperial),
           chance: Math.round(percent),
         });

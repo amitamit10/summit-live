@@ -2,6 +2,7 @@
 # Rebuild the GitHub preview and demo using the same scene as Preferences.
 set -euo pipefail
 cd "$(dirname "$0")"
+export LC_ALL=C
 ffmpeg=${FFMPEG:-ffmpeg}
 mkdir -p preview
 tmp=$(mktemp -d)

@@ -141,10 +141,32 @@ test(
   'Automatic home clock takes priority on a trip',
 );
 test(
+  activeWidget({
+    state: wet,
+    now,
+    feeds: { place: { source: 'manual' } },
+    options: { ...options, travel: 'network', homeZone: 'America/New_York' },
+  }) === 'forecast',
+  'A pending location lookup keeps the saved city widget in the preview and desktop',
+);
+test(
   activeWidget({ state: wet, options: { ...options, widget: 'network' }, now }) === 'network',
   'Explicit widget wins',
 );
 const expectedHours = conditions(now, city, weather).outlook;
+for (const [zone, label, label24] of [
+  ['Asia/Kathmandu', '4:45 PM', '16:45'],
+  ['Asia/Kolkata', '4:30 PM', '16:30'],
+  ['America/St_Johns', '7:30 AM', '07:30'],
+  ['Asia/Jerusalem', '1 PM', '13:00'],
+]) {
+  const local = now.to_timezone(GLib.TimeZone.new_identifier(zone));
+  test(
+    conditions(local, city, weather, { twelve: true }).outlook[0].label === label &&
+      conditions(local, city, weather).outlook[0].label === label24,
+    'Local forecast clock in ' + zone,
+  );
+}
 test(
   expectedHours.length === 5 && expectedHours[0].label === '13:00',
   'Five future hours in the active zone',

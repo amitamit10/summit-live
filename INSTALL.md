@@ -1,64 +1,74 @@
 # Summit Live for GNOME Shell 46
 
-Tested on Zorin OS 18.2. Run the installer as your regular desktop user. It
-requires GNOME Shell 46, the GNOME Extensions CLI and Python 3. The Lato font
-is optional. GNOME can substitute an installed sans-serif font.
+Tested on Zorin OS 18.2. You need GNOME Shell 46, the GNOME Extensions CLI,
+Python 3 and the usual GNOME schema and time zone data. Lato is optional.
 
 ## Install or upgrade
 
-Extract the installer kit. Open a terminal in the extracted folder and run
+Extract `Summit-Live.zip`. Open a terminal in the extracted folder and choose
+**one** of these commands. Run it as your regular desktop user.
 
-```sh
-bash install.sh
-```
+| Command | Behavior |
+|---|---|
+| `bash install.sh` | Keep your existing settings. A new installation uses Jerusalem for weather and amitamit10 for GitHub. |
+| `bash install.sh --travel` | Select **Network city (IP)**. IPWHOIS estimates your city and time zone from your public IP. An existing offline preference stays on. |
+| `bash install.sh --offline` | Block all requests, including city searches, before first launch. |
 
-For a fresh install with all network access off from the first launch, use
+If prompted, sign out and back in. Open **Extensions** and enable **Summit
+Live**. The installer replaces the extension for your account and preserves
+saved preferences. A running older copy may continue until you sign out.
+If you customized the city file in v3, the installer imports that choice
+unless you already saved a newer city. Your original wallpaper stays underneath.
 
-```sh
-bash install.sh --offline
-```
+## Set up travel
 
-The installer replaces an earlier copy of Summit Live for your account.
-Upgrades keep saved preferences. If you edited the city file in v3, the
-installer imports the location unless a newer choice is already saved.
-An older version already running may continue until you sign out.
+Open **Extensions → Summit Live → Settings** or run
+`gnome-extensions prefs summit@local`.
 
-If prompted, sign out and back in. Open **Extensions** and enable **Summit Live**.
-Your original wallpaper stays underneath.
+1. In **Data → Travel → Location source**, select **Network city (IP)** to
+   follow the local clock, sun and weather. Check that **Offline mode** is
+   off. The refresh button requests a new estimate when the wallpaper is visible.
+2. In **Dashboard → Center widget**, choose **Automatic** and select your
+   home city under **Second time zone**. The second clock appears when your
+   home time differs from local time. **World clock** keeps it visible at home.
+3. For an alternative without an IP lookup, select **Time zone city**. It
+   uses the representative city of your desktop time zone, even offline.
+   For a specific city, search or enter coordinates. This switches back to
+   **Saved city**.
 
-## Make it yours
+A VPN or mobile provider can put the IP estimate in another city. Neither
+automatic mode changes your saved city or the computer's time zone. Network
+estimates expire after 24 hours. Without a usable estimate, Summit falls
+back to the saved city and desktop clock.
 
-Open **Extensions → Summit Live → Settings**, or run
+## Choose what appears
 
-```sh
-gnome-extensions prefs summit@local
-```
+- **Scene** controls layout, layered mountains, mirroring, contour lines,
+  monitors and motion. Choose **Eco** for lower frame rates or **Still**
+  for a live clock without animation. The preview menu shows examples.
+  Its save button exports a 4K PNG of the selected landscape without text.
+- **Dashboard** controls the clock, sun events, center widget, system readings
+  and GitHub activity. Apply a public username with the check mark.
+- **Data** controls location, weather, units and offline mode. Switch off
+  **Live weather** to keep solar lighting without sending coordinates.
 
-- **Scene** lets you change layout, motion, position, contours and displays.
-  The preview menu shows example conditions without changing the live weather.
-  The save button exports a 4K landscape without the dashboard.
-- **Dashboard** controls the clock, sunrise or sunset, system readings and
-  GitHub username. Apply the username with the check mark.
-- **Data** lets you choose your city, change units or switch off all requests.
-  Weather and GitHub show their last update times.
-  You can enter a name, latitude and longitude without a city search.
+## Data and privacy
 
-The city defaults to Jerusalem and the calendar to amitamit10. When enabled,
-weather requests send city coordinates to Open-Meteo. A city search sends
-the typed query. GitHub requests use only a public username. System readings
-stay on your device. The extension keeps separate private cache files for
-each location and account. No login, personal token or GPS access is required.
+[IPWHOIS](https://ipwhois.io/) receives a lookup only in Network city mode.
+Summit rounds its estimate to 0.1° before using it. Live weather sends the
+selected coordinates to [Open-Meteo](https://open-meteo.com/). A city search
+sends the submitted query. The GitHub calendar uses a public username.
+System readings stay on your device. No sign-in, token or GPS access is required.
 
-Weather data by [Open-Meteo](https://open-meteo.com/) under
+Automatic location uses private session files for the current place and
+weather. Saved city reports and GitHub accounts have separate caches. See the
+[project page](https://github.com/amitamit10/summit-live#data-and-privacy)
+for cache paths and refresh intervals. Weather data by
+[Open-Meteo](https://open-meteo.com/) under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Disable or remove
 
-```sh
-gnome-extensions disable summit@local
-gnome-extensions uninstall summit@local
-```
-
-Saved preferences and caches can remain after uninstall. See the
-[project page](https://github.com/amitamit10/summit-live) for cache locations,
-performance measurements, optional artwork and source code.
+To reveal the original desktop, run `gnome-extensions disable summit@local`.
+To remove Summit, follow with `gnome-extensions uninstall summit@local`.
+Preferences and caches can remain after removal.
