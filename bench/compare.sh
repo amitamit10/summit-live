@@ -4,8 +4,9 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 git archive v3.0.0 summit@local | tar -x -C "$tmp"
-# Freeze the current source for all trials, including the Eco setting.
-cp -r summit@local "$tmp/current"
+# Historical comparison pinned to both published releases.
+mkdir "$tmp/current"
+git archive v4.0.0 summit@local | tar -x --strip-components=1 -C "$tmp/current"
 out=${1:-bench/results}
 mkdir -p "$out"
 export SUMMIT_SAMPLES=4

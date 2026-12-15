@@ -5,7 +5,8 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 git archive v3.0.0 summit@local | tar -x -C "$tmp"
-cp -r summit@local "$tmp/current"
+mkdir "$tmp/current"
+git archive v4.0.0 summit@local | tar -x --strip-components=1 -C "$tmp/current"
 out=${1:-bench/results}
 mkdir -p "$out"
 export SUMMIT_SAMPLES=4

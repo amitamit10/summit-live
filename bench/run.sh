@@ -36,12 +36,19 @@ if [ -n "${SUMMIT_PROFILE:-}" ]; then
     case "$SUMMIT_SCENE/$SUMMIT_PROFILE" in
         covered/*) expected=0 ;;
         night/v3|night/matched) expected=250 ;;
-        night/v4) expected=500 ;;
+        night/v4|night/v5|night/rust) expected=500 ;;
         night/eco) expected=1000 ;;
         */v3|*/matched) expected=83 ;;
-        */v4) expected=100 ;;
+        */v4|*/v5|*/rust) expected=100 ;;
         */eco) expected=200 ;;
     esac
+    # Shell startup can take longer after a cold boot. Wait for the test
+    # callback, never assume a missing measurement means a stopped timer.
+    for attempt in $(seq 1 80); do
+        if [ -s "$HOME/cadence" ]; then break; fi
+        kill -0 "$pid"
+        sleep .1
+    done
     test "$(cat "$HOME/cadence")" = "$expected" || {
         echo "Incorrect cadence for $SUMMIT_SCENE/$SUMMIT_PROFILE" >&2; exit 1;
     }
@@ -52,4 +59,20 @@ sleep 1
 gnome-extensions info summit@local | grep -q INACTIVE
 if grep -E "JS ERROR|Gjs-CRITICAL|JS CRITICAL" "$HOME/test.log" >&2; then exit 1; fi
 ' >/dev/null 2>"$tmp/session.log" || { tail -25 "$tmp/session.log" >&2; tail -20 "$tmp/test.log" >&2; exit 1; }
-cat "$tmp/result"
+if [ "${SUMMIT_V5:-}" = yes ]; then
+    python3 - "$tmp" <<'PYCODE'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+fps = float((root/"callbacks").read_text())
+interval = int((root/"cadence").read_text())
+if interval:
+    assert 0.85 <= fps*interval/1000 <= 1.06, f"Unexpected callback rate {fps}"
+else:
+    assert fps == 0, f"Covered session was animating at {fps}"
+for line in (root/"result").read_text().splitlines():
+    print(json.dumps({**json.loads(line), "session_fps": fps}))
+PYCODE
+else
+    cat "$tmp/result"
+fi

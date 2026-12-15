@@ -20,21 +20,45 @@ s = s[:i] + """
             GLib.timeout_add(GLib.PRIORITY_DEFAULT,delay,()=>{
                 const value=this._motion ? this._interval : 0;
                 GLib.file_set_contents(GLib.get_home_dir()+'/cadence',String(value));
+                globalThis.summitSamples={frames:0,start:GLib.get_monotonic_time()};
                 return GLib.SOURCE_REMOVE;
             });
         }
 """ + s[i:]
+layers = ext / "layers.js"
+if layers.exists() and "animate(slow) {" in layers.read_text():
+    layers.write_text(
+        layers.read_text().replace(
+            "animate(slow) {",
+            """animate(slow) {
+        if(globalThis.summitSamples) globalThis.summitSamples.frames++;
+    """,
+        )
+    )
+    s = s.replace(
+        "disable() {",
+        """disable() {
+        const report=globalThis.summitSamples;
+        if(report) {
+            const elapsed=GLib.get_monotonic_time()-report.start;
+            const fps=report.frames*1000000/elapsed;
+            GLib.file_set_contents(GLib.get_home_dir()+'/callbacks',fps.toFixed(3));
+        }
+    """,
+    )
 path.write_text(s)
 
 path = ext / "solar.js" if (ext / "solar.js").exists() else ext / "sky.js"
 s = path.read_text()
 i = re.search(r"function conditions\([^)]*\)\s*\{", s).end()
 s = s[:i] + """
-    const mode=GLib.getenv('SUMMIT_SCENE') || 'day';
+    const mode=globalThis.summitFixture || GLib.getenv('SUMMIT_SCENE') || 'day';
     city={name:'Jerusalem',lat:31.78,lon:35.22};
     now=GLib.DateTime.new_utc(2026,12,15,mode==='night'?21:10,0,0);
-    w={city,time:now.to_unix(),temperature_2m:17,weather_code:mode==='rain'?63:0,
-       wind_speed_10m:18,wind_direction_10m:270,cloud_cover:mode==='rain'?90:12};
+    const precip=['rain','snow','storm'].includes(mode);
+    w={city,time:now.to_unix(),temperature_2m:17,weather_code:({rain:63,snow:73,storm:95})[mode]||0,
+       wind_speed_10m:18,wind_direction_10m:270,cloud_cover:precip?90:12,
+       forecast:[1,2,3,4,5].map(j=>[now.to_unix()+j*3600,precip?70:0,17-j])};
 """ + s[i:]
 path.write_text(s if "import GLib" in s else "import GLib from 'gi://GLib';\n" + s)
 
@@ -44,4 +68,9 @@ power = ext / "power.js"
 if power.is_file():
     s = power.read_text()
     i = re.search(r"function cadence\([^)]*\)\s*\{", s).end()
+    if "function savesWhenIdle" in s:
+        s = s.replace(
+            "function savesWhenIdle(options, battery) {",
+            "function savesWhenIdle(options, battery) { battery={};",
+        )
     power.write_text(s[:i] + "\n    battery={}; saver=false;\n" + s[i:])

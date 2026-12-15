@@ -19,7 +19,7 @@ const scenes =
   GLib.getenv('SCENES')?.split(',').map(Number) ??
   (still ? scenarios.map((_, i) => i) : [0, 1, 2, 5, 6, 3]);
 for (const index of scenes) {
-  const { now, city, weather, meters } = example(index);
+  const { now, city, weather, meters, extra } = example(index);
   for (let i = 0; i < (still ? 1 : fps * seconds); i++) {
     const surface = new Cairo.ImageSurface(Cairo.Format.RGB24, width, height);
     const c = new Cairo.Context(surface);
@@ -35,6 +35,7 @@ for (const index of scenes) {
       meters,
       stats,
       (Math.PI * (i / fps + offset + 1)) / 6,
+      extra,
     );
     surface.writeToPNG(still ? path + '/' + now.get_hour() + '.png' : '/dev/stdout');
     c.$dispose();

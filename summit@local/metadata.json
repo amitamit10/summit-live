@@ -1,9 +1,9 @@
 {
   "uuid": "summit@local",
   "name": "Summit Live",
-  "description": "A living mountain landscape with solar lighting, local weather, system readings and public GitHub activity. Choose what appears in Settings.",
+  "description": "An animated ink landscape with a layered clock, travel weather and optional live widgets for daylight, network, hardware and GitHub activity.",
   "url": "https://github.com/amitamit10/summit-live",
   "settings-schema": "org.gnome.shell.extensions.summit",
   "shell-version": ["46"],
-  "version": 4
+  "version": 5
 }

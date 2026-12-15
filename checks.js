@@ -1,12 +1,16 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { conditions, solar } from './summit@local/solar.js';
-import { defaults, read, composition, strips } from './summit@local/scene.js';
+import { conditions, solar, daylight } from './summit@local/solar.js';
+import { defaults, read, composition, panels } from './summit@local/scene.js';
 import { example } from './summit@local/render.js';
-import { validLogin, validCity, cityValue, optionsFrom } from './summit@local/config.js';
+import { validLogin, validCity, validZone, cityValue, optionsFrom } from './summit@local/config.js';
 import { isCalendar, isWeather, Feeds } from './summit@local/feeds.js';
 import { exposed, intersect } from './summit@local/visibility.js';
-import { cadence, Meters } from './summit@local/power.js';
+import { flight, wings, rainSheets, sheetPosition } from './summit@local/motion.js';
+import { rate, worldTime, activeWidget } from './summit@local/widgets.js';
+import { Traffic, counters } from './summit@local/telemetry.js';
+import { zoneTable, zoneCities, selection, isFix } from './summit@local/travel.js';
+import { cadence, Meters, IdlePause, savesWhenIdle } from './summit@local/power.js';
 
 let count = 0;
 function test(ok, message) {
@@ -125,6 +129,137 @@ test(
 feeds.stop();
 other.stop();
 
+const wet = conditions(now, city, { ...weather, weather_code: 63 });
+test(activeWidget({ state: base, options, now }) === 'sun', 'Automatic daylight');
+test(activeWidget({ state: wet, options, now }) === 'forecast', 'Automatic rain forecast');
+test(
+  activeWidget({
+    state: wet,
+    options: { ...options, travel: 'network', homeZone: 'America/New_York' },
+    now,
+  }) === 'world',
+  'Automatic home clock takes priority on a trip',
+);
+test(
+  activeWidget({ state: wet, options: { ...options, widget: 'network' }, now }) === 'network',
+  'Explicit widget wins',
+);
+const expectedHours = conditions(now, city, weather).outlook;
+test(
+  expectedHours.length === 5 && expectedHours[0].label === '13:00',
+  'Five future hours in the active zone',
+);
+test(
+  conditions(now, city, weather, { twelve: true, imperial: true }).outlook[0].degrees === '68°',
+  'Forecast units',
+);
+test(conditions(now, city, outlook).outlook.length === 0, 'Old cache can still predict rain');
+test(
+  conditions(now, city, {
+    ...weather,
+    forecast: [
+      [now.to_unix() + 60, -1, 10],
+      [now.to_unix() + 60, 85, -110],
+    ],
+  }).outlook.length === 0,
+  'Reject bad hourly values',
+);
+const period = daylight(now, base);
+test(
+  period.progress > 0 &&
+    period.progress < 1 &&
+    period.start.to_unix() <= now.to_unix() &&
+    period.minutes === 262 &&
+    !period.night,
+  'Progress within real daylight',
+);
+test(
+  daylight(now.add_hours(12), solar(now.add_hours(12), city)).night,
+  'Night interval across midnight',
+);
+for (const lon of [-179, 179]) {
+  const date = GLib.DateTime.new_utc(2026, 3, 20, 23, 58, 0);
+  const marker = daylight(date, solar(date, { lat: -12, lon }));
+  test(
+    marker.start.to_unix() <= date.to_unix() && marker.end.to_unix() > date.to_unix(),
+    'Date line arc ' + lon,
+  );
+}
+test(daylight(now, solar(now, { lat: 90, lon: 0 })) === null, 'No fake polar arc');
+test(
+  validZone('UTC') &&
+    validZone('America/Argentina/Buenos_Aires') &&
+    !validZone('No/Place') &&
+    !validZone('../../etc/passwd') &&
+    !validZone('Europe/London\x00'),
+  'Safe IANA zones',
+);
+const tokyo = worldTime(now, 'Asia/Tokyo');
+test(
+  tokyo.other.get_hour() === 19 && tokyo.delta === '+7h' && tokyo.name === 'Tokyo',
+  'World clock',
+);
+test(worldTime(now, 'Asia/Kathmandu').delta === '+3h 45m', 'Quarter-hour zone');
+test(
+  worldTime(
+    GLib.DateTime.new_utc(2026, 6, 14, 0, 15, 0),
+    'America/New_York',
+  ).other.get_day_of_month() === 13,
+  'Yesterday in New York',
+);
+test(
+  worldTime(GLib.DateTime.new_utc(2026, 3, 8, 6, 59, 0), 'America/New_York').delta === '−5h' &&
+    worldTime(GLib.DateTime.new_utc(2026, 3, 8, 7, 1, 0), 'America/New_York').delta === '−4h',
+  'Daylight saving jump',
+);
+const sampleZones = zoneCities(
+  'US\t+340308-1181434\tAmerica/Los_Angeles\nNZ\t-3652+17446\tPacific/Auckland\nGB\t+9999+00000\tInvalid',
+);
+test(
+  sampleZones.size === 2 &&
+    sampleZones.get('America/Los_Angeles').lon === -118.243 &&
+    sampleZones.get('Pacific/Auckland').lat === -36.867,
+  'ISO 6709 coordinates',
+);
+test(zoneTable().get('Europe/London')?.name === 'London', 'Local time zone database');
+const zoneOptions = { ...options, travel: 'timezone' };
+test(
+  selection(zoneOptions, null, 'Asia/Tokyo').city.name === 'Tokyo' &&
+    selection(zoneOptions, null, 'Etc/UTC').city === city,
+  'Follow the time zone with saved city fallback',
+);
+const fix = { name: 'San Jose', lat: 37.3, lon: -121.9, zone: 'America/Los_Angeles' };
+test(
+  isFix(fix) && !isFix({ ...fix, zone: 'No/Place' }) && !isFix({ ...fix, lat: -100 }),
+  'Travel validation',
+);
+test(
+  selection({ ...options, travel: 'network' }, fix, 'Asia/Tokyo').zone === fix.zone &&
+    selection(options, fix, 'Asia/Tokyo').city === city,
+  'Network time and manual override',
+);
+const nic = (name, rx, tx) => name + ': ' + rx + ' 0 0 0 0 0 0 0 ' + tx + ' 0 0 0 0 0 0 0';
+const links = [nic('lo', 700, 8), nic('wlan0', 900, 88), nic('tun0', 910, 91)].join('\n');
+test(
+  counters(links, (n) => n === 'wlan0').size === 1 && !counters(links, () => false).has('lo'),
+  'No VPN double count on a physical link',
+);
+const traffic = new Traffic();
+test(traffic.sample(nic('eth0', 100, 40), 10).down === undefined, 'No invented network speed');
+const next = traffic.sample(nic('eth0', 500, 240), 12);
+test(
+  next.down === 200 && next.up === 100 && next.history.length === 1,
+  'Rates use actual elapsed time',
+);
+test(!traffic.sample(nic('eth0', 0, 10), 14).history.length, 'Counter reset');
+test(
+  !traffic.sample(nic('eth0', 4200, 1000), 100).history.length,
+  'Resume does not create a spike',
+);
+for (let t = 101; t < 140; t++) traffic.sample(nic('eth0', t * 1000, t * 80), t);
+test(traffic.history.length === 30, 'Bounded history');
+test(rate(2350000) === '2.4 MB/s' && rate(0) === '0 B/s' && rate(null) === '—', 'Network units');
+
 for (const [width, height] of [
   [1280, 720],
   [1920, 1080],
@@ -134,23 +269,90 @@ for (const [width, height] of [
   [1080, 1920],
   [800, 800],
   [2560, 1600],
+  [5120, 1440],
+  [1280, 1024],
+  [720, 1440],
 ]) {
   for (const layout of ['full', 'clock', 'art'])
-    for (const mirror of [false, true]) {
-      const config = { ...defaults, layout, mirror };
-      const box = composition(width, height, config);
-      const parts = strips(config);
-      test((parts.length === 0) === (layout === 'art'), 'No HUD in landscape mode');
-      for (const [part, x, y, w, h] of parts) {
+    for (const depth of [true, false])
+      for (const mirror of [false, true]) {
+        const config = { ...defaults, layout, mirror, depth };
+        const box = composition(width, height, config);
+        const parts = panels(box, config);
+        test((parts.length === 0) === (layout === 'art'), 'No HUD in landscape mode');
         test(
-          box.px + x * box.scale >= 0 &&
-            box.px + (x + w) * box.scale <= width &&
-            box.py + (y + h) * box.scale <= height,
-          'Unclipped ' + part + ' ' + width + 'x' + height,
+          parts.some((p) => p.part === 'extra') === (layout === 'full'),
+          'Dashboard only widget',
         );
+        const footer = [];
+        for (const { part, x, y, w, h, scale } of parts) {
+          const rect = { x, y, width: w * scale, height: h * scale };
+          test(
+            x >= 0 && x + rect.width <= width && y >= 0 && y + rect.height <= height,
+            'Unclipped ' + part + ' ' + width + 'x' + height,
+          );
+          if (box.depth && ['extra', 'github', 'meters'].includes(part)) {
+            test(
+              footer.every((other) => !intersect(other, rect)),
+              'Separate widgets on ' + width + 'x' + height,
+            );
+            footer.push(rect);
+          }
+        }
       }
-    }
 }
+const quiet = { ...options, widget: 'off', meters: false, github: false };
+test(
+  !composition(1920, 1080, quiet).footer &&
+    panels(composition(1920, 1080, quiet), quiet).length === 3,
+  'No empty footer',
+);
+const posesAt = (t) => {
+  const poses = [];
+  flight(t, (_, pose, x, y) => poses.push([pose, x, y]));
+  return poses;
+};
+for (let frame = 0; frame < 240; frame++) {
+  const poses = posesAt((frame * Math.PI) / 120);
+  test(
+    poses.length === 6 &&
+      poses.every(
+        ([pose, x, y]) =>
+          pose >= 0 &&
+          pose < wings.count &&
+          x >= 1980 &&
+          x + wings.width <= 2920 &&
+          y >= 422 &&
+          y + wings.height <= 802,
+      ),
+    'Flock stays within bounds',
+  );
+}
+test(
+  posesAt(0).every(
+    ([i, x, y], j) =>
+      i === posesAt(2 * Math.PI)[j][0] &&
+      Math.abs(x - posesAt(2 * Math.PI)[j][1]) < 0.00001 &&
+      Math.abs(y - posesAt(2 * Math.PI)[j][2]) < 0.00001,
+  ),
+  'Flight loop',
+);
+for (const snow of [true, false])
+  for (const drift of [-1, 0, 1]) {
+    const sheets = rainSheets({ snow, rain: !snow, wind: 100, drift });
+    test(
+      sheets.length === 2 && sheets[0].cycles !== sheets[1].cycles,
+      'Independent precipitation planes',
+    );
+    for (const sheet of sheets) {
+      for (let i = 0; i <= 240; i++) {
+        const [x, y] = sheetPosition(sheet, (i * Math.PI) / 60);
+        if (!(x <= 0 && x + sheet.width >= 1860 && y <= 0 && y + 3360 >= 1680))
+          throw Error('Precipitation edge exposed');
+      }
+      test(true, 'Both weather layers cover an entire cycle');
+    }
+  }
 
 const screen = { x: -1920, y: 30, width: 1920, height: 1050 };
 const left = { ...screen, width: 960 };
@@ -183,6 +385,49 @@ test(
 test(cadence({ ...defaults, mode: 'still' }, base, {}, false, false) === 0, 'Still');
 test(cadence({ ...defaults, mode: 'smooth' }, base, {}, false, false) === 50, 'Smooth');
 test(cadence({ ...defaults, mode: 'smooth' }, base, {}, false, true) === 0, 'Reduced motion');
+test(
+  savesWhenIdle(defaults, { unplugged: true }) &&
+    !savesWhenIdle(defaults, {}) &&
+    !savesWhenIdle({ ...defaults, mode: 'smooth' }, { unplugged: true }) &&
+    savesWhenIdle({ ...defaults, mode: 'eco' }, {}),
+  'Idle power modes',
+);
+const monitors = {
+  watches: new Map(),
+  seconds: 0,
+  add_idle_watch(ms, cb) {
+    this.ms = ms;
+    this.watches.set(1, cb);
+    return 1;
+  },
+  add_user_active_watch(cb) {
+    this.watches.set(2, cb);
+    return 2;
+  },
+  get_idletime() {
+    return this.seconds * 1000;
+  },
+  remove_watch(id) {
+    this.watches.delete(id);
+  },
+};
+let transitions = 0;
+const idle = new IdlePause(monitors, () => transitions++);
+idle.update(true);
+idle.update(true);
+test(monitors.watches.size === 1 && monitors.ms === 120000 && !idle.idle, 'One idle watch');
+monitors.watches.get(1)();
+test(idle.idle && monitors.watches.size === 2 && transitions === 1, 'Wait for activity');
+const active = monitors.watches.get(2);
+monitors.remove_watch(2);
+active();
+test(!idle.idle && monitors.watches.size === 1 && transitions === 2, 'Resume on activity');
+idle.update(false);
+monitors.seconds = 130;
+idle.update(true);
+test(idle.idle && transitions === 3, 'Already idle on battery');
+idle.stop();
+test(!idle.idle && !monitors.watches.size, 'Clean up idle and wake watches');
 const meter = new Meters();
 const values = meter.sample();
 test(values[0].value === null && values[2].name === 'Uptime', 'No battery fallback');

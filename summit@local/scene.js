@@ -1,101 +1,9 @@
 import Cairo from 'cairo';
-import GLib from 'gi://GLib';
-import Pango from 'gi://Pango';
-import PangoCairo from 'gi://PangoCairo';
+import { type, bar, symbol } from './ink.js';
+import { dashboard, nightInk } from './widgets.js';
 import { paint, palette, mix } from './sky.js';
 
-export function read(path) {
-  try {
-    return new TextDecoder().decode(GLib.file_get_contents(path)[1]);
-  } catch {
-    return '';
-  }
-}
-
-// Resolve text through Pango for locale-specific dates, numerals and fallback fonts.
-function type(c, x, y, value, size, weight, color, maxWidth = Infinity, right = false) {
-  const layout = PangoCairo.create_layout(c);
-  layout.get_context().set_round_glyph_positions(false);
-  const font = new Pango.FontDescription();
-  font.set_family('Lato, Cantarell, Sans');
-  font.set_weight(weight);
-  font.set_absolute_size(size * Pango.SCALE);
-  layout.set_font_description(font);
-  layout.set_single_paragraph_mode(true);
-  layout.set_text(String(value), -1);
-  let width = layout.get_size()[0] / Pango.SCALE;
-  if (width > maxWidth) {
-    font.set_absolute_size(size * Math.max(0.78, (0.98 * maxWidth) / width) * Pango.SCALE);
-    layout.set_font_description(font);
-    layout.set_width(maxWidth * Pango.SCALE);
-    layout.set_ellipsize(Pango.EllipsizeMode.END);
-    width = layout.get_size()[0] / Pango.SCALE;
-  }
-  paint(c, color);
-  c.moveTo(x - (right ? width : 0), y - layout.get_baseline() / Pango.SCALE);
-  PangoCairo.show_layout(c, layout);
-  return width;
-}
-
-function bar(c, x, y, w, h, col, opacity = 1) {
-  if (w <= 0) return;
-  paint(c, col, opacity);
-  c.rectangle(x, y, w, h);
-  c.fill();
-}
-
-function symbol(c, x, y, name, color, size = 1) {
-  c.save();
-  c.newPath();
-  c.translate(x, y);
-  c.scale(size, size);
-  paint(c, color);
-  c.setLineWidth(4);
-  c.setLineCap(Cairo.LineCap.ROUND);
-  c.setLineJoin(Cairo.LineJoin.ROUND);
-  const line = (...p) => {
-    c.moveTo(p[0], p[1]);
-    for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]);
-    c.stroke();
-  };
-  if (name === 'rise' || name === 'set') {
-    c.arc(0, 4, 14, Math.PI, 2 * Math.PI);
-    c.stroke();
-    for (let i = 0; i < 5; i++) {
-      const a = (i * Math.PI) / 4;
-      line(Math.cos(a) * 20, 4 - Math.sin(a) * 20, Math.cos(a) * 25, 4 - Math.sin(a) * 25);
-    }
-    line(-26, 11, 26, 11);
-    line(-12, 19, 12, 19);
-  } else if (name === 'weather') {
-    c.arc(0, -5, 16, 0, 2 * Math.PI);
-    c.stroke();
-    c.arc(0, -5, 4, 0, 2 * Math.PI);
-    c.fill();
-    line(-12, 7, 0, 23, 12, 7);
-  } else if (name === 'github') {
-    for (const [a, b] of [
-      [-12, -13],
-      [-12, 15],
-      [13, -11],
-    ]) {
-      c.arc(a, b, 5, 0, Math.PI * 2);
-      c.stroke();
-    }
-    line(-12, -8, -12, 10);
-    line(13, -6, 13, 0, 7, 6, 0, 6);
-  } else if (name === 'charge') {
-    c.moveTo(2, -21);
-    c.lineTo(-13, 2);
-    c.lineTo(-2, 2);
-    c.lineTo(-6, 18);
-    c.lineTo(12, -5);
-    c.lineTo(1, -5);
-    c.closePath();
-    c.fill();
-  }
-  c.restore();
-}
+export { read } from './telemetry.js';
 
 // Independent strips allow one small repaint per second for the ticking digits.
 export function weatherLine(c, s, options) {
@@ -154,29 +62,29 @@ export function systemStrip(c, meters, s) {
   });
 }
 
-export function githubStrip(c, stats, s) {
-  const p = palette(s);
+export function githubStrip(c, stats, s, p = palette(s), width = 1240) {
   symbol(c, 29, 39, 'github', p.ink, 1.08);
   type(c, 74, 55, 'GitHub', 47, 800, p.ink);
   if (!stats) {
-    type(c, 260, 55, 'Public activity unavailable', 43, 500, p.muted);
+    type(c, 275, 55, 'Public activity unavailable', 43, 500, p.muted);
     return;
   }
   const dates = Object.keys(stats.calendar).sort();
   const active = dates.filter((key) => +stats.calendar[key] > 0).length;
   const label =
-    stats.total + ' contributions  ·  ' + active + ' days  ·  ' + stats.repos + ' repos';
-  type(c, 270, 55, label, 42, 500, p.muted, 969);
+    stats.total + ' contributions' + '  ·  ' + active + ' days  ·  ' + stats.repos + ' repos';
+  type(c, width - 8, 55, label, 42, 500, p.muted, width - 296, true);
   const offset = new Date(dates[0] + 'T00:00:00Z').getUTCDay();
   const colors = p.dark
     ? [0x42556b, 0x72899e, 0x90b4b3, 0xbfe0c9, 0xffaa81]
     : [mix(p.ink, p.sky, 0.83), 0x96b2a3, 0x578579, 0x255254, 0xc84c2e];
-  const step = 1220 / Math.ceil((dates.length + offset) / 7);
+  const step = (width - 14) / Math.ceil((dates.length + offset) / 7);
   for (let i = 0; i < dates.length; i++) {
     const n = i + offset;
     const x = 7 + step * Math.floor(n / 7);
-    const y = 99 + (n % 7) * 23;
-    bar(c, Math.round(x), y, 17, 17, colors[+stats.calendar[dates[i]]]);
+    const y = 103 + (n % 7) * 22;
+    const tile = width < 1240 ? 15 : 17;
+    bar(c, Math.round(x), y, tile, tile, colors[+stats.calendar[dates[i]]]);
   }
 }
 
@@ -189,39 +97,109 @@ export const defaults = {
   meters: true,
   twelve: false,
   mode: 'auto',
+  pauseIdle: true,
   contours: true,
   imperial: false,
   githubUser: 'amitamit10',
   mirror: false,
+  depth: true,
+  widget: 'auto',
+  travel: 'manual',
+  homeZone: 'Asia/Jerusalem',
 };
 
-// Coordinates in a common type grid. At 1080p the digits are 158 logical pixels.
-export function strips(options) {
+// One layout description for Shell, the native preview and the film. Each
+// part owns a small texture with an independent repaint schedule.
+export function panels(box, options) {
   if (options.layout === 'art') return [];
-  const result = [];
-  if (options.weather) result.push(['weather', 0, 0, 1240, 90]);
-  result.push(['face', 0, 105, 1240, 388]);
-  if (options.seconds) result.push(['seconds', 850, 265, 156, 115]);
-  let next = 565;
-  if (options.layout === 'full' && options.meters) {
-    result.push(['meters', 0, next, 1240, 118]);
-    next += 190;
+  const list = [];
+  const { width, height, scale, px, py, depth, sy, sx } = box;
+  const add = (part, x, y, w, h, zoom = scale) => list.push({ part, x, y, w, h, scale: zoom });
+  const full = options.layout === 'full';
+  const extra = full && options.widget !== 'off';
+  if (depth) {
+    const size = Math.min(sx, sy * 1.13);
+    const left = options.mirror ? width - width * 0.078 - 1470 * size : width * 0.078;
+    // Keep the overlap below the base of the numerals on squarer screens.
+    const base = 1004 * sy + 50 * Math.min(size, sy);
+    if (options.weather || options.travel !== 'manual')
+      add('weather', left, base - 679 * size, 1240, 90, size * 1.08);
+    add('face', left, base - 528 * size, 1470, 548, size);
+    if (options.seconds) add('seconds', left + 1314 * size, base - 180 * size, 156, 115, size);
+    if (full) {
+      const zoom = Math.min(width / 3660, sy);
+      const top = height - 461 * sy;
+      const margin = width * 0.078;
+      const start = (x, w) => (options.mirror ? width - x - w * zoom : x);
+      if (options.meters) add('meters', start(margin, 856), top, 856, 257, zoom);
+      const center = (width - 830 * zoom) / 2 + (options.mirror ? 1 : -1) * 102 * zoom;
+      if (extra) add('extra', center, top, 830, 265, zoom);
+      if (options.github)
+        add('github', start(width - margin - 1060 * zoom, 1060), top, 1060, 265, zoom);
+    }
+  } else {
+    const at = (part, x, y, w, h) => add(part, px + x * scale, py + y * scale, w, h);
+    if (options.weather || options.travel !== 'manual') at('weather', 0, 0, 1240, 90);
+    at('face', 0, 105, 1240, 388);
+    if (options.seconds) at('seconds', 850, 265, 156, 115);
+    let next = 565;
+    if (full && options.meters) {
+      at('meters', 0, next, 1240, 118);
+      next += 190;
+    }
+    if (full && options.github) at('github', 0, next, 1240, 268);
+    if (extra) {
+      const zoom = Math.min(width / 1130, sy * (box.portrait ? 1.24 : 1), scale * 1.15);
+      add('extra', (width - 830 * zoom) / 2, height - 461 * sy, 830, 265, zoom);
+    }
   }
-  if (options.layout === 'full' && options.github) result.push(['github', 0, next, 1240, 268]);
-  return result;
+  return list;
 }
-export function strip(c, part, now, meters, stats, s, options) {
-  switch (part) {
-    case 'weather':
-      return weatherLine(c, s, options);
-    case 'face':
-      return clockFace(c, now, s, options);
-    case 'seconds':
-      return seconds(c, now, s);
-    case 'meters':
-      return systemStrip(c, meters, s);
-    case 'github':
-      return githubStrip(c, stats, s);
+
+// Use the actual alpha of each pine and valley to let the minute digits pass
+// behind the trees without duplicating the scene in another full-screen actor.
+function depthClock(c, panel, box, model) {
+  const { now, state, art, options } = model;
+  const p = palette(state);
+  const date = now.format('%A, %e %B %Y').replace(/ +/g, ' ');
+  type(c, 7, 70, date, 68, 700, p.ink, 877);
+  if (options.solar) {
+    symbol(c, 944, 49, state.event?.rising ? 'rise' : 'set', p.accent, 1.02);
+    type(c, 990, 68, state.eventLabel, 47, 700, p.accent, 394);
+  }
+  if (options.twelve) type(c, 1318, 230, now.get_hour() >= 12 ? 'PM' : 'AM', 61, 800, p.accent);
+  c.save();
+  type(c, -8, 528, now.format(options.twelve ? '%I:%M' : '%H:%M'), 507, 900, p.ink, 1300);
+  c.save();
+  c.setOperator(Cairo.Operator.DEST_OUT);
+  c.scale(1 / panel.scale, 1 / panel.scale);
+  c.translate(-panel.x, -panel.y);
+  artTransform(c, box, options);
+  c.translate(0, 720);
+  c.scale(2, 2);
+  c.maskSurface(art.terrain(true), 0, 0);
+  c.restore();
+  c.restore();
+}
+
+export function strip(c, panel, box, model) {
+  const { now, meters, feeds, state: s, options } = model;
+  const { part } = panel;
+  c.scale(panel.scale, panel.scale);
+  if (part === 'weather') return weatherLine(c, s, options);
+  if (part === 'face')
+    return box.depth ? depthClock(c, panel, box, model) : clockFace(c, now, s, options);
+  if (part === 'seconds') return seconds(c, now, s);
+  if (part === 'extra') return dashboard(c, model);
+  if (part === 'meters') {
+    if (box.depth) return dashboard(c, model, 'meters');
+    return systemStrip(c, meters, s);
+  }
+  if (part === 'github') {
+    if (box.depth) {
+      return githubStrip(c, feeds.github, s, nightInk, 1060);
+    }
+    return githubStrip(c, feeds.github, s);
   }
 }
 
@@ -248,39 +226,10 @@ export function waves(c, dark = false) {
   c.restore();
 }
 
-export function birds(c, t) {
-  paint(c, 0x112932);
-  [
-    [-225, 25],
-    [-142, -39],
-    [-55, -8],
-    [44, 68],
-    [133, -13],
-    [220, -44],
-  ].forEach(([dx, dy], i) => {
-    const beat = Math.sin(8 * t + i * 1.67 + 0.62 * Math.sin(2 * t + i));
-    const x = 2450 + dx + 147 * Math.sin(t) + 8 * Math.sin(t + i);
-    const y = 613 + dy - 45 * Math.cos(t) + 8 * Math.sin(t + i * 0.5);
-    for (const side of [-1, 1]) {
-      c.moveTo(x, y + 1);
-      c.curveTo(
-        x + side * 11,
-        y - 9 - beat * 5,
-        x + side * 22,
-        y - 16 - beat * 10,
-        x + 43 * side,
-        y - 12 - 18 * beat + side * 4,
-      );
-      c.curveTo(x + side * 25, y - 7 - 12 * beat, x + side * 18, y - 9 - beat * 6, x, y + 8);
-      c.closePath();
-      c.fill();
-    }
-  });
-}
-
 // All layers share one drawing transform, from narrow displays to 21:9.
 export function composition(w, h, options = defaults) {
   const portrait = w / h < 1.14;
+  const depth = !portrait && options.depth;
   const panelScale = portrait ? Math.min(w / 1600, h / 2940) : Math.min(w / 3550, h / 2160);
   const extent = portrait ? Math.min(h * 0.57, w * 0.91) : h;
   const artY = h - extent;
@@ -296,6 +245,10 @@ export function composition(w, h, options = defaults) {
     sy: extent / 2160,
     artY,
     portrait,
+    depth,
+    footer:
+      options.layout === 'full' &&
+      (options.widget !== 'off' || (depth && (options.github || options.meters))),
     scale: panelScale,
     px: panelX,
     py: portrait ? h * 0.077 : h * 0.119,

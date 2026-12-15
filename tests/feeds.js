@@ -1,6 +1,7 @@
 import GLib from 'gi://GLib';
 import { Feeds, isWeather, isCalendar } from '../summit@local/feeds.js';
 import { read, defaults } from '../summit@local/scene.js';
+import { conditions } from '../summit@local/solar.js';
 
 if (!ARGV.includes('--network'))
   throw Error('Pass --network to contact Open-Meteo and the public GitHub endpoints.');
@@ -41,6 +42,9 @@ if (
   replay.resources.some((r) => !r.due)
 )
   throw Error('Expected cache hit');
+const state = conditions(GLib.DateTime.new_now_local(), replay.city, replay.weather, options);
+if (state.outlook.length !== 5 || state.outlook.some((point) => !point.degrees.endsWith('°')))
+  throw Error('Expected a live five-hour forecast with temperatures');
 const other = new Feeds(
   base,
   { ...options, githubUser: 'tester', city: { name: 'New city', lat: 0, lon: 0 }, offline: true },

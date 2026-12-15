@@ -16,11 +16,8 @@ Adw.init();
 const path = GLib.get_current_dir() + '/summit@local';
 const settings = new Gio.Settings({ schema_id: 'org.gnome.shell.extensions.summit' });
 const win = new Adw.PreferencesWindow({ title: 'Summit Live' });
-const { scene, dashboard, data, rows, login, city, canvas, picker, exportImage } = preferences(
-  win,
-  settings,
-  path,
-);
+const { scene, dashboard, data, rows, login, city, canvas, picker, exportImage, place, locate } =
+  preferences(win, settings, path);
 win.present();
 function delay(ms) {
   return new Promise((done) =>
@@ -63,6 +60,30 @@ if (ARGV.includes('--export')) {
   file.delete(null);
   picker.selected = 0;
 }
+check(rows.depth.active && rows.widget.selected === 0, 'layered default');
+rows.depth.active = false;
+check(!settings.get_boolean('depth'), 'compact mode');
+rows.depth.active = true;
+for (const [i, widget] of [
+  'auto',
+  'sun',
+  'forecast',
+  'network',
+  'hardware',
+  'world',
+  'off',
+].entries()) {
+  rows.widget.selected = i;
+  check(settings.get_string('widget') === widget, 'widget ' + widget);
+  check(rows['home-zone'].visible === (widget === 'world'), 'world zone picker');
+  picker.selected = i + 1;
+  await delay(100);
+}
+picker.selected = 0;
+rows.widget.selected = 5;
+rows['home-zone'].selected = 0;
+check(settings.get_string('home-zone') !== 'Asia/Jerusalem', 'change home time');
+rows.widget.selected = 0;
 rows.layout.selected = 2;
 check(settings.get_string('layout') === 'art', 'layout');
 rows.layout.selected = 0;
@@ -83,8 +104,16 @@ login.emit('apply');
 check(settings.get_string('github-user') === 'octo-1', 'valid account');
 
 win.visible_page = data;
+check(!place.visible && !locate.visible, 'manual location by default');
+rows['location-mode'].selected = 1;
+check(place.visible && !locate.visible, 'time zone mode');
+rows['location-mode'].selected = 2;
+check(locate.visible && locate.sensitive, 'network city controls');
+locate.emit('clicked');
+check(settings.get_uint('locate-revision') === 1, 'manual refresh requested');
 city.search.text = 'Jerusalem';
 rows.offline.active = true;
+check(!locate.sensitive && place.subtitle.includes('Offline'), 'offline travel controls');
 check(!city.find.sensitive && !city.search.sensitive, 'offline search disabled');
 city.search.emit('entry-activated');
 check(!city.results.length, 'no offline results');
@@ -94,6 +123,7 @@ city.lat.value = 35.017;
 city.lon.value = 135.76;
 city.confirm.emit('clicked');
 const [name, lat, lon] = settings.get_value('city').deepUnpack();
+check(rows['location-mode'].selected === 0 && !place.visible, 'manual override');
 check(name === 'Kyoto' && lat === 35.017 && lon === 135.76, 'manual city');
 rows.weather.active = false;
 check(!rows.imperial.sensitive, 'units disabled');

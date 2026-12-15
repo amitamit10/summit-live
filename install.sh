@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
-if [ "$#" -gt 1 ] || { [ "$#" = 1 ] && [ "$1" != --offline ]; }; then
-    echo 'Usage: bash install.sh [--offline]' >&2
+if [ "$#" -gt 1 ] || { [ "$#" = 1 ] && [ "$1" != --offline ] && [ "$1" != --travel ]; }; then
+    echo 'Usage: bash install.sh [--offline | --travel]' >&2
     exit 2
 fi
 if ! gnome-shell --version | grep -q ' 46\.'; then
@@ -34,6 +34,12 @@ export GSETTINGS_SCHEMA_DIR="$ext/schemas"
 if [ "${1:-}" = --offline ]; then
     gsettings set org.gnome.shell.extensions.summit offline true
     echo 'Offline mode is on. You can change this in Preferences.'
+elif [ "${1:-}" = --travel ]; then
+    gsettings set org.gnome.shell.extensions.summit location-mode network
+    echo 'Network city selected. IPWHOIS estimates your city from your public IP address.'
+    if [ "$(gsettings get org.gnome.shell.extensions.summit offline)" = true ]; then
+        echo 'Offline mode is still on. Turn it off in Data to allow city lookups.'
+    fi
 fi
 if [ -n "${city:-}" ]; then
     /usr/bin/python3 - "$city" <<'PY' || echo 'Select your city in Preferences.'

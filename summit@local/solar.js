@@ -34,7 +34,7 @@ function solarEvents(now, city) {
   const lat = city.lat * rad;
   const times = [];
   const unix = now.to_unix();
-  for (let d = -1; d <= 2; d++) {
+  for (let d = -2; d <= 2; d++) {
     const base = (Math.floor(unix / DAY) + d) * DAY;
     for (const rising of [true, false]) {
       let minute = 720 - 4 * city.lon;
@@ -53,10 +53,13 @@ function solarEvents(now, city) {
         valid = true;
       }
       const stamp = base + Math.round(minute) * 60;
-      if (valid && stamp > unix) times.push({ rising, stamp });
+      if (valid) times.push({ rising, stamp });
     }
   }
-  return times.sort((a, b) => a.stamp - b.stamp)[0] ?? null;
+  times.sort((a, b) => a.stamp - b.stamp);
+  const event = times.find((item) => item.stamp > unix) ?? null;
+  const previous = times.reverse().find((item) => item.stamp <= unix) ?? null;
+  return { event, previous };
 }
 export function solar(now, city) {
   const { hour, dec, eq } = sunTerms(now.to_utc());
@@ -85,7 +88,7 @@ export function solar(now, city) {
     phase,
     south: city.lat < 0,
     east: Math.sin(angle),
-    event: solarEvents(now, city),
+    ...solarEvents(now, city),
   };
 }
 
@@ -94,6 +97,29 @@ export function formatTime(now, twelve = false) {
     .format(twelve ? '%I:%M %p' : '%H:%M')
     .replace(twelve ? /^0/ : /^$/, '')
     .trim();
+}
+
+export function degrees(value, imperial) {
+  return Math.round(imperial ? value * 1.8 + 32 : value) + '°';
+}
+
+export function daylight(now, s) {
+  const { event, previous } = s;
+  if (
+    !event ||
+    !previous ||
+    event.rising === previous.rising ||
+    event.stamp - previous.stamp > 26 * 3600
+  )
+    return null;
+  const stamp = now.to_unix();
+  return {
+    night: event.rising,
+    progress: clamp((stamp - previous.stamp) / (event.stamp - previous.stamp)),
+    minutes: Math.max(0, Math.ceil((event.stamp - stamp) / 60)),
+    start: GLib.DateTime.new_from_unix_utc(previous.stamp).to_timezone(now.get_timezone()),
+    end: GLib.DateTime.new_from_unix_utc(event.stamp).to_timezone(now.get_timezone()),
+  };
 }
 
 export function conditions(now, city, w, options = {}) {
@@ -131,10 +157,7 @@ export function conditions(now, city, w, options = {}) {
   const clouds = Math.max(fog || rain || snow ? 0.82 : 0, clamp((w?.cloud_cover ?? 0) / 100));
   const wind = w?.wind_speed_10m ?? 0;
   const imperial = options.imperial;
-  const temperature = w
-    ? Math.round(imperial ? w.temperature_2m * 1.8 + 32 : w.temperature_2m) +
-      (imperial ? '°F' : '°C')
-    : '';
+  const temperature = w ? degrees(w.temperature_2m, imperial) + (imperial ? 'F' : 'C') : '';
   const speed = Math.round(wind * (imperial ? 0.621371 : 1)) + (imperial ? ' mph' : ' km/h');
   const eventTime = sun.event
     ? formatTime(
@@ -148,17 +171,36 @@ export function conditions(now, city, w, options = {}) {
       ? 'Polar day'
       : 'Polar night';
   let chance = 0;
+  const outlook = [];
   if (Array.isArray(w?.forecast)) {
-    for (const hour of w.forecast) {
+    for (const hour of w.forecast.slice(0, 24)) {
       if (!Array.isArray(hour)) continue;
-      const [time, percent] = hour;
+      const [time, percent, temp] = hour;
       if (
-        time > now.to_unix() &&
-        time <= now.to_unix() + 10800 &&
-        Number.isFinite(percent) &&
-        percent >= 40 &&
-        percent <= 100
+        !Number.isSafeInteger(time) ||
+        time <= now.to_unix() ||
+        time > now.to_unix() + 12 * 3600 ||
+        !Number.isFinite(percent) ||
+        percent < 0 ||
+        percent > 100
       )
+        continue;
+      if (
+        outlook.length < 5 &&
+        Number.isFinite(temp) &&
+        temp >= -100 &&
+        temp <= 80 &&
+        (!outlook.length || time > outlook[outlook.length - 1].time)
+      ) {
+        const local = GLib.DateTime.new_from_unix_utc(time).to_timezone(now.get_timezone());
+        outlook.push({
+          time,
+          label: options.twelve ? local.format('%I %p').replace(/^0/, '') : local.format('%H:%M'),
+          degrees: degrees(temp, imperial),
+          chance: Math.round(percent),
+        });
+      }
+      if (time <= now.to_unix() + 10800 && percent >= 40)
         chance = Math.max(chance, Math.round(percent));
     }
   }
@@ -177,6 +219,7 @@ export function conditions(now, city, w, options = {}) {
     city: city.name,
     drift: -Math.sin((w?.wind_direction_10m ?? 270) * rad),
     rainSoon: chance,
+    outlook,
     label: w ? [city.name, temperature, description, speed].join('  ·  ') : '',
   };
 }

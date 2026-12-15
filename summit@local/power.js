@@ -1,4 +1,4 @@
-import { read } from './scene.js';
+import { read } from './telemetry.js';
 
 export class Meters {
   constructor() {
@@ -71,4 +71,46 @@ export function cadence(options, state, battery, saver, reduced) {
     return quiet ? 1000 : smooth ? 200 : 500;
   }
   return smooth ? 50 : quiet ? 200 : 100;
+}
+
+// Mutter tracks input globally, so no idle polling loop is needed. Wait for
+// activity only while idle and disconnect both watches when the extension stops.
+export function savesWhenIdle(options, battery) {
+  return (
+    options.pauseIdle && (options.mode === 'eco' || (options.mode === 'auto' && battery.unplugged))
+  );
+}
+
+export class IdlePause {
+  constructor(monitor, changed) {
+    this.monitor = monitor;
+    this.changed = changed;
+    this.idle = false;
+    this.idleWatch = this.wakeWatch = 0;
+  }
+  update(enabled) {
+    if (!enabled) {
+      if (this.idleWatch) this.stop();
+      return;
+    }
+    if (this.idleWatch) return;
+    const enter = () => {
+      if (this.idle || !this.idleWatch) return;
+      this.idle = true;
+      this.wakeWatch = this.monitor.add_user_active_watch(() => {
+        this.wakeWatch = 0;
+        this.idle = false;
+        this.changed();
+      });
+      this.changed();
+    };
+    this.idleWatch = this.monitor.add_idle_watch(120000, enter);
+    if (this.monitor.get_idletime() >= 120000) enter();
+  }
+  stop() {
+    if (this.idleWatch) this.monitor.remove_watch(this.idleWatch);
+    if (this.wakeWatch) this.monitor.remove_watch(this.wakeWatch);
+    this.idleWatch = this.wakeWatch = 0;
+    this.idle = false;
+  }
 }

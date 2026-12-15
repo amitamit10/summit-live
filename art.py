@@ -291,3 +291,81 @@ grain = np.zeros((192, 192, 4), dtype="uint8")
 grain[:, :, :3] = np.where(tile[:, :, None] > 0, 255, 0)
 grain[:, :, 3] = np.clip(abs(tile) * 6, 0, 18).astype("uint8")
 Image.fromarray(grain).save(ROOT / "grain.png", optimize=True)
+
+# A separate, transparent mountain pass lets the clock sit between two ridges.
+# Its treeline crosses the bottoms of the digits. The same alpha channel masks
+# the live clock, so the artwork never needs repainting for a minute tick.
+rng = np.random.default_rng(925)
+random.seed(925)
+canvas = Image.new("RGBA", (W, H))
+pen = ImageDraw.Draw(canvas)
+ridge(
+    [
+        (0, 776),
+        (190, 946),
+        (318, 1028),
+        (470, 1045),
+        (681, 1120),
+        (836, 1050),
+        (986, 1004),
+        (1100, 1084),
+        (1220, 1073),
+        (1390, 1029),
+        (1460, 1039),
+        (1620, 1130),
+        (1870, 1225),
+        (2060, 1385),
+    ],
+    "#99aba1",
+    12,
+    12,
+    0.18,
+)
+haze(1300, 305, "#f3dfc0", 242)
+ridge(
+    [
+        (0, 845),
+        (120, 971),
+        (246, 992),
+        (419, 1050),
+        (590, 1105),
+        (740, 1208),
+        (874, 1219),
+        (985, 1140),
+        (1120, 1190),
+        (1300, 1125),
+        (1435, 1074),
+        (1510, 1057),
+        (1740, 1192),
+        (2060, 1320),
+    ],
+    "#6f8982",
+    11,
+    24,
+    0.25,
+)
+haze(1388, 318, "#efe0c0", 234)
+ridge(
+    [
+        (0, 990),
+        (155, 1040),
+        (295, 1072),
+        (470, 1061),
+        (660, 1140),
+        (850, 1300),
+        (1160, 1340),
+        (1400, 1286),
+        (1580, 1240),
+        (1800, 1340),
+    ],
+    "#54756f",
+    12,
+    44,
+    0.27,
+)
+haze(1430, 305, "#e9dbb8", 236)
+# The right edge and foot meet terrain that is already fully opaque.
+pass_art = canvas.crop((0, 680, 2016, 1460)).resize(
+    (1008, 390), Image.Resampling.LANCZOS
+)
+pass_art.save(ROOT / "pass.png", optimize=True)

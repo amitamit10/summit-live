@@ -1,5 +1,14 @@
 import GLib from 'gi://GLib';
-import { read } from './scene.js';
+import { read } from './telemetry.js';
+
+export function validZone(zone) {
+  return (
+    typeof zone === 'string' &&
+    zone.length <= 80 &&
+    /^(UTC|[a-zA-Z_+-]+(?:\/[a-zA-Z0-9_+-]+){1,3})$/.test(zone) &&
+    !!GLib.TimeZone.new_identifier(zone)
+  );
+}
 
 export function validLogin(text) {
   return (
@@ -43,6 +52,7 @@ export function cityValue(city) {
 export function optionsFrom(settings, desktop, base) {
   const opts = {};
   for (const k of [
+    'depth',
     'seconds',
     'mirror',
     'contours',
@@ -54,7 +64,12 @@ export function optionsFrom(settings, desktop, base) {
     'offline',
   ])
     opts[k] = settings.get_boolean(k);
+  opts.pauseIdle = settings.get_boolean('pause-idle');
   opts.allDisplays = settings.get_boolean('all-displays');
+  opts.travel = settings.get_string('location-mode');
+  opts.widget = settings.get_string('widget');
+  opts.homeZone = settings.get_string('home-zone');
+  if (!validZone(opts.homeZone)) opts.homeZone = 'Asia/Jerusalem';
   opts.mode = settings.get_string('motion');
   opts.layout = settings.get_string('layout');
   opts.githubUser = settings.get_string('github-user').trim().toLowerCase();

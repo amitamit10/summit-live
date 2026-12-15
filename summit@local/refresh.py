@@ -23,7 +23,7 @@ class Calendar(HTMLParser):
 
 
 def fetch(url):
-    req = Request(url, headers={"User-Agent": "Summit-Live/4", "Accept-Language": "en"})
+    req = Request(url, headers={"User-Agent": "Summit-Live/5", "Accept-Language": "en"})
     with urlopen(req, timeout=14) as f:
         return f.read(2**21).decode()
 

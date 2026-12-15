@@ -8,6 +8,8 @@ import Gtk from 'gi://Gtk?version=4.0';
 import { validCity, validLogin, cityValue, optionsFrom, readCity } from './config.js';
 import { loadArt } from './sky.js';
 import { Feeds } from './feeds.js';
+import { zoneTable } from './travel.js';
+import { Telemetry } from './telemetry.js';
 import { Meters } from './power.js';
 import { draw, example, scenarios } from './render.js';
 
@@ -63,6 +65,7 @@ function savePng(pixels, file) {
 
 function preview(window, page, snapshot, path) {
   const meters = new Meters();
+  const telemetry = new Telemetry();
   const art = loadArt(path);
   const container = group(page, 'Preview');
   const controls = new Gtk.Box({ spacing: 6 });
@@ -91,21 +94,50 @@ function preview(window, page, snapshot, path) {
       width,
       height,
       art,
-      sample?.now ?? GLib.DateTime.new_now_local(),
-      sample?.city ?? opts.city,
-      sample?.weather ?? (opts.weather ? feeds.weather : null),
+      sample?.now ?? feeds.localTime(),
+      sample?.city ?? feeds.city,
+      opts.weather ? (sample?.weather ?? feeds.weather) : null,
       opts,
       readings,
       feeds.github,
       0.55,
+      sample?.extra ?? telemetry.data,
     );
   }
   canvas.set_draw_func((widget, c, w, h) => picture(c, w, h, false));
+  let sampleTimer = 0;
+  // Sample only the visible live preview. Examples use fixed readings.
+  function refreshPreview() {
+    if (sampleTimer) GLib.Source.remove(sampleTimer);
+    sampleTimer = 0;
+    if (snapshot.closed) return;
+    canvas.queue_draw();
+    if (!canvas.get_mapped() || picker.selected || snapshot.options?.layout !== 'full') return;
+    const { widget } = snapshot.options;
+    if (!['network', 'hardware'].includes(widget) && !snapshot.options.meters) return;
+    const sample = () => {
+      if (snapshot.closed || !canvas.get_mapped()) {
+        sampleTimer = 0;
+        return GLib.SOURCE_REMOVE;
+      }
+      telemetry.sample(widget, Math.floor(Date.now() / 1000), () => canvas.queue_draw());
+      if (snapshot.options.meters) canvas.queue_draw();
+      return GLib.SOURCE_CONTINUE;
+    };
+    sample();
+    sampleTimer = GLib.timeout_add_seconds(
+      GLib.PRIORITY_LOW,
+      widget === 'network' || snapshot.options.meters ? 2 : 30,
+      sample,
+    );
+  }
+  canvas.connect('map', refreshPreview);
+  canvas.connect('unmap', refreshPreview);
   picker.connect('notify::selected', () => {
     container.description = picker.selected
       ? 'Example readings for Jerusalem. Your desktop follows live conditions.'
       : '';
-    canvas.queue_draw();
+    refreshPreview();
   });
 
   function exportImage(file) {
@@ -135,14 +167,20 @@ function preview(window, page, snapshot, path) {
       }
     });
   });
-  return { canvas, picker, exportImage };
+  function closePreview() {
+    if (sampleTimer) GLib.Source.remove(sampleTimer);
+    sampleTimer = 0;
+    telemetry.stop();
+    canvas.set_draw_func(null);
+  }
+  return { canvas, picker, exportImage, refreshPreview, closePreview };
 }
 
 function location(window, page, settings, path) {
   const g = group(
     page,
-    'Location',
-    'Sunrise and sunset use your desktop time zone. Weather comes from Open-Meteo.',
+    'Saved city',
+    'Selecting a city switches back to manual mode. You can always return to this city after a trip.',
   );
   const current = new Adw.ActionRow({ use_markup: false });
   current.add_prefix(new Gtk.Image({ icon_name: 'mark-location-symbolic' }));
@@ -162,6 +200,7 @@ function location(window, page, settings, path) {
   const save = (city) => {
     if (!validCity(city)) return;
     settings.set_value('city', cityValue(city));
+    settings.set_string('location-mode', 'manual');
     search.text = '';
     clear();
     window.add_toast(new Adw.Toast({ title: 'Location updated' }));
@@ -286,19 +325,29 @@ export function preferences(window, settings, path) {
     g.add(row);
     rows[key] = row;
   };
+  const choices = new Map();
   const choice = (g, key, title, labels, values) => {
     const row = new Adw.ComboRow({
       title,
       model: Gtk.StringList.new(labels),
       selected: values.indexOf(settings.get_string(key)),
     });
-    row.connect('notify::selected', () => settings.set_string(key, values[row.selected]));
+    choices.set(key, values);
+    row.connect('notify::selected', () => {
+      if (values[row.selected] && values[row.selected] !== settings.get_string(key))
+        settings.set_string(key, values[row.selected]);
+    });
     g.add(row);
     rows[key] = row;
   };
   const desktop = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
   const snapshot = {};
-  const { canvas, picker, exportImage } = preview(window, scene, snapshot, path);
+  const { canvas, picker, exportImage, refreshPreview, closePreview } = preview(
+    window,
+    scene,
+    snapshot,
+    path,
+  );
   const screen = group(scene, 'Appearance');
   choice(
     screen,
@@ -313,6 +362,18 @@ export function preferences(window, settings, path) {
     'Motion',
     ['Adaptive', 'Eco', 'Smooth', 'Still'],
     ['auto', 'eco', 'smooth', 'still'],
+  );
+  toggle(
+    screen,
+    'pause-idle',
+    'Pause when idle',
+    'Stop animation after two minutes of inactivity in Eco or on battery in Adaptive. The clock stays live.',
+  );
+  toggle(
+    screen,
+    'depth',
+    'Layered mountains',
+    'Let the treeline cross the clock and place widgets over the forest. Tall screens use the compact layout.',
   );
   toggle(screen, 'contours', 'Contour lines');
   toggle(
@@ -337,6 +398,31 @@ export function preferences(window, settings, path) {
   );
   toggle(time, 'seconds', 'Show seconds');
   toggle(time, 'solar', 'Next sunrise or sunset');
+  const widgets = group(dashboard, 'Center widget');
+  choice(
+    widgets,
+    'widget',
+    'Show',
+    [
+      'Automatic',
+      'Daylight and moon',
+      'Hourly forecast',
+      'Network traffic',
+      'Hardware',
+      'World clock',
+      'Nothing',
+    ],
+    ['auto', 'sun', 'forecast', 'network', 'hardware', 'world', 'off'],
+  );
+  const zones = [...new Set(['UTC', 'Asia/Jerusalem', ...zoneTable().keys()])].sort();
+  choice(
+    widgets,
+    'home-zone',
+    'Second time zone',
+    zones.map((z) => z.replaceAll('_', ' ')),
+    zones,
+  );
+  rows['home-zone'].enable_search = true;
   const stats = group(dashboard, 'Activity', 'Available with the full dashboard.');
   toggle(
     stats,
@@ -380,17 +466,45 @@ export function preferences(window, settings, path) {
     'Send city coordinates to Open-Meteo every 20 minutes while visible',
   );
   toggle(source, 'imperial', 'Use °F and mph');
+  const travel = group(
+    data,
+    'Travel',
+    'Network city uses your public IP with ipwho.is. A VPN can change the result. Time zone city works offline and uses a representative city, which may be far away.',
+  );
+  choice(
+    travel,
+    'location-mode',
+    'Location source',
+    ['Saved city', 'Time zone city', 'Network city (IP)'],
+    ['manual', 'timezone', 'network'],
+  );
+  const place = new Adw.ActionRow({ use_markup: false });
+  place.add_prefix(new Gtk.Image({ icon_name: 'find-location-symbolic' }));
+  const locate = button(
+    'view-refresh-symbolic',
+    'Refresh network city when the wallpaper is visible',
+  );
+  place.add_suffix(locate);
+  locate.connect('clicked', () => {
+    if (!locate.sensitive || !locate.visible) return;
+    settings.set_uint('locate-revision', (settings.get_uint('locate-revision') + 1) >>> 0);
+    toast('City check requested. The wallpaper must be visible.');
+  });
+  travel.add(place);
   const city = location(window, data, settings, path);
   const about = group(
     data,
     'Privacy',
-    'Search sends the entered city to Open-Meteo. GitHub receives the selected username every six hours. No sign-in or location tracking is required.',
+    'Search sends the entered city to Open-Meteo. Network city keeps one rounded location and weather report for this login. GitHub receives only the public username. System readings stay on this computer.',
   );
   const credit = new Gtk.LinkButton({
     uri: 'https://open-meteo.com/',
     label: 'Weather data by Open-Meteo · CC BY 4.0',
   });
   about.add(credit);
+  about.add(
+    new Gtk.LinkButton({ uri: 'https://ipwhois.io/', label: 'Network city by IPWHOIS.io' }),
+  );
   // Observe only the chosen cache files while preferences are open. No
   // refresh timers or HTTP requests are needed to show when data arrived.
   const monitors = new Map();
@@ -398,6 +512,7 @@ export function preferences(window, settings, path) {
     if (snapshot.closed) return;
     const options = optionsFrom(settings, desktop, path);
     const feeds = new Feeds(path, options, null);
+    snapshot.feeds?.stop();
     Object.assign(snapshot, { options, feeds });
     const files = new Set(feeds.resources.map((r) => r.file));
     for (const [file, monitor] of monitors) {
@@ -420,7 +535,7 @@ export function preferences(window, settings, path) {
       if (!source) return '';
       if (!source.due)
         return feeds[kind] ? 'Showing the bundled calendar.' : 'No saved report yet.';
-      const date = GLib.DateTime.new_from_unix_local(Math.floor(source.due - source.ttl));
+      const date = feeds.localTime(GLib.DateTime.new_from_unix_local(Math.floor(source.fetched)));
       const time = date.format(options.twelve ? '%e %b, %I:%M %p' : '%e %b, %H:%M').trim();
       if (kind === 'weather' && Date.now() / 1000 - feeds.weather.time > 5400)
         return 'Saved report expired.';
@@ -444,14 +559,54 @@ export function preferences(window, settings, path) {
     ]
       .filter(Boolean)
       .join(' ');
-    canvas.queue_draw();
+    const mode = options.travel;
+    locate.visible = mode === 'network';
+    locate.sensitive = !options.offline;
+    place.visible = mode !== 'manual';
+    place.title = feeds.city.name + ' · ' + feeds.place.zone;
+    place.subtitle =
+      feeds.place.source === 'manual'
+        ? mode === 'timezone'
+          ? 'No matching city for this time zone. Using the saved city.'
+          : options.offline
+            ? 'Offline. Using the saved city.'
+            : 'Using the saved city until an estimate is available.'
+        : mode === 'network'
+          ? [
+              status('location'),
+              options.offline ? 'Offline.' : 'Clock and weather follow the estimated city.',
+            ].join(' ')
+          : 'Clock and weather follow the desktop time zone.';
+    rows['location-mode'].subtitle = {
+      manual: 'Solar lighting follows your saved city. The clock uses desktop time.',
+      timezone: 'Adjust lighting and weather when your desktop time zone changes.',
+      network: options.offline
+        ? 'City lookup paused in offline mode.'
+        : 'Checks when the network changes, after sleep and every three hours while visible.',
+    }[mode];
+    refreshPreview();
   }
   function sync() {
     const layout = settings.get_string('layout');
     time.sensitive = layout !== 'art';
-    stats.sensitive = layout === 'full';
+    stats.sensitive = widgets.sensitive = layout === 'full';
+    const widget = settings.get_string('widget');
+    rows['home-zone'].visible =
+      widget === 'world' ||
+      (widget === 'auto' && settings.get_string('location-mode') !== 'manual');
+    rows.widget.subtitle = {
+      auto: 'Show home time in another time zone, the forecast in wet weather, or daylight and moon details.',
+      sun: 'Sunrise, sunset, daylight remaining and moon illumination at night',
+      forecast:
+        'Five upcoming temperatures and rain chances. Falls back to daylight without a recent report.',
+      network: 'Live download and upload rates with a minute of local history',
+      hardware: 'Processor temperature or load, free disk space and uptime',
+      world: 'A second clock with date and time difference, updated for daylight saving',
+      off: 'Leave the center of the forest clear',
+    }[widget];
     login.sensitive = settings.get_boolean('github');
-    rows.imperial.sensitive = settings.get_boolean('weather');
+    rows.imperial.sensitive = settings.get_boolean('weather') || widget === 'hardware';
+    rows['pause-idle'].sensitive = ['auto', 'eco'].includes(settings.get_string('motion'));
     rows.motion.subtitle = {
       auto: 'Slows on battery and pauses in power saver or at 20% charge',
       eco: 'Up to 5 frames per second. Pauses in power saver or at 20% charge.',
@@ -462,6 +617,7 @@ export function preferences(window, settings, path) {
     refreshSnapshot();
   }
   const id = settings.connect('changed', (_, key) => {
+    if (choices.has(key)) rows[key].selected = choices.get(key).indexOf(settings.get_string(key));
     if (key === 'city') city.sync();
     if (key === 'offline') city.clear();
     sync();
@@ -475,8 +631,9 @@ export function preferences(window, settings, path) {
     desktop.disconnect(clock);
     settings.disconnect(id);
     city.clear();
-    canvas.set_draw_func(null);
+    snapshot.feeds?.stop();
+    closePreview();
     return false;
   });
-  return { scene, dashboard, data, rows, login, city, canvas, picker, exportImage };
+  return { scene, dashboard, data, rows, login, city, canvas, picker, exportImage, place, locate };
 }

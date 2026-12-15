@@ -9,7 +9,9 @@ export GSETTINGS_SCHEMA_DIR="$PWD/summit@local/schemas" GSK_RENDERER=cairo
 mkdir -pm700 "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
 glib-compile-schemas --strict "$GSETTINGS_SCHEMA_DIR"
 gjs -m tests/cache.js
+gjs -m tests/travel.js
 xvfb-run -a dbus-run-session -- gjs -m tests/preferences.js --export "$@"
 if [ "${1:-}" = --network ]; then
     gjs -m tests/feeds.js --network
+    python3 tests/location.py --network
 fi

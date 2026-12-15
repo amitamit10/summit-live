@@ -151,7 +151,32 @@ function lake(c, s, pal, lightX) {
 
 export function loadArt(path) {
   return {
-    ridges: Cairo.ImageSurface.createFromPNG(path + '/ridges.png'),
+    path,
+    get flight() {
+      if (!this._flight) this._flight = Cairo.ImageSurface.createFromPNG(path + '/flight.png');
+      return this._flight;
+    },
+    // Bind the extra pass into the existing ridge surface once. Its alpha
+    // doubles as the digit mask, without a second permanent copy of the pines.
+    terrain(layered) {
+      if (this._ridges && this._layered === layered) return this._ridges;
+      this._ridges?.finish();
+      this._ridges = Cairo.ImageSurface.createFromPNG(path + '/ridges.png');
+      this._layered = layered;
+      if (layered) {
+        const pass = Cairo.ImageSurface.createFromPNG(path + '/pass.png');
+        const c = new Cairo.Context(this._ridges);
+        try {
+          c.setOperator(Cairo.Operator.DEST_OVER);
+          c.setSourceSurface(pass, 0, -20);
+          c.paint();
+        } finally {
+          c.$dispose();
+          pass.finish();
+        }
+      }
+      return this._ridges;
+    },
     grain: Cairo.ImageSurface.createFromPNG(path + '/grain.png'),
   };
 }
@@ -163,7 +188,7 @@ export function lightsAt(s, aspect) {
   return { x, mx, my, reflection: s.night > 0.5 ? mx : x };
 }
 
-export function landscape(c, s, art, aspect = 1, portrait = false) {
+export function landscape(c, s, art, aspect = 1, portrait = false, depth = false, footer = false) {
   const pal = palette(s);
   const { night: n, dusk: d, clouds: k } = s;
   const gradient = new Cairo.LinearGradient(0, 0, 0, 1460);
@@ -223,18 +248,21 @@ export function landscape(c, s, art, aspect = 1, portrait = false) {
   c.paint();
 
   lake(c, s, pal, reflection);
-  c.save();
-  c.translate(0, 720);
-  c.scale(3840 / art.ridges.getWidth(), 1440 / art.ridges.getHeight());
-  c.rectangle(0, 0, art.ridges.getWidth(), art.ridges.getHeight());
-  c.clip();
-  c.setSourceSurface(art.ridges, 0, 0);
-  c.paint();
-  if (n > 0 || k > 0) {
-    paint(c, 0x081733, 0.62 * n + 0.08 * k);
-    c.maskSurface(art.ridges, 0, 0);
+  function ridge(surface, top) {
+    c.save();
+    c.translate(0, top);
+    c.scale(2, 2);
+    c.rectangle(0, 0, surface.getWidth(), surface.getHeight());
+    c.clip();
+    c.setSourceSurface(surface, 0, 0);
+    c.paint();
+    if (n > 0 || k > 0) {
+      paint(c, 0x081733, 0.62 * n + 0.08 * k);
+      c.maskSurface(surface, 0, 0);
+    }
+    c.restore();
   }
-  c.restore();
+  ridge(art.terrain(depth), 720);
   if (s.fog || k > 0.5) {
     const fog = new Cairo.LinearGradient(0, 650, 0, 1900);
     for (const [pos, alpha] of [
@@ -244,6 +272,14 @@ export function landscape(c, s, art, aspect = 1, portrait = false) {
     ])
       fog.addColorStopRGBA(pos, ...rgb(pal.horizon), alpha);
     c.setSource(fog);
+    c.paint();
+  }
+  if (footer) {
+    const vignette = new Cairo.LinearGradient(0, 1490, 0, 2160);
+    vignette.addColorStopRGBA(0, 0.02, 0.08, 0.11, 0);
+    vignette.addColorStopRGBA(0.32, 0.02, 0.08, 0.11, 0.48);
+    vignette.addColorStopRGBA(1, 0.02, 0.08, 0.11, 0.32);
+    c.setSource(vignette);
     c.paint();
   }
   c.save();

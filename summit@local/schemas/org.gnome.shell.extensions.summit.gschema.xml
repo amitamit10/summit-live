@@ -13,6 +13,13 @@
       <choices><choice value="system"/><choice value="12h"/><choice value="24h"/></choices>
       <default>'system'</default>
     </key>
+    <key name="widget" type="s">
+      <choices><choice value="auto"/><choice value="sun"/><choice value="forecast"/><choice value="network"/><choice value="hardware"/><choice value="world"/><choice value="off"/></choices>
+      <default>'auto'</default>
+    </key>
+    <key name="home-zone" type="s"><default>'Asia/Jerusalem'</default></key>
+    <key name="pause-idle" type="b"><default>true</default></key>
+    <key name="depth" type="b"><default>true</default></key>
     <key name="mirror" type="b"><default>false</default></key>
     <key name="contours" type="b"><default>true</default></key>
     <key name="seconds" type="b"><default>true</default></key>
@@ -22,6 +29,11 @@
     <key name="imperial" type="b"><default>false</default></key>
     <key name="github" type="b"><default>true</default></key>
     <key name="github-user" type="s"><default>'amitamit10'</default></key>
+    <key name="location-mode" type="s">
+      <choices><choice value="manual"/><choice value="timezone"/><choice value="network"/></choices>
+      <default>'manual'</default>
+    </key>
+    <key name="locate-revision" type="u"><default>0</default></key>
     <key name="city" type="(sdd)"><default>('Jerusalem', 31.78, 35.22)</default></key>
     <key name="all-displays" type="b"><default>false</default></key>
     <key name="offline" type="b"><default>false</default></key>

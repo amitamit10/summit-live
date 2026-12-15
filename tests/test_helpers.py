@@ -115,3 +115,58 @@ class ForecastTests(unittest.TestCase):
             get.return_value = {"current": {"time": t}}
             with self.assertRaises(ValueError):
                 weather.weather(self.city)
+
+
+class TravelTests(unittest.TestCase):
+    @patch("weather.get")
+    def test_minimal_network_lookup_and_rounding(self, get):
+        get.return_value = dict(
+            success=True,
+            city=" Glasgow ",
+            latitude=55.8642,
+            longitude=-4.2518,
+            timezone={"id": "Europe/London"},
+            ip="ignored",
+            street="not requested",
+        )
+        self.assertEqual(
+            weather.locate(),
+            dict(
+                name="Glasgow",
+                lat=55.9,
+                lon=-4.3,
+                zone="Europe/London",
+            ),
+        )
+        get.assert_called_once_with(
+            "https://ipwho.is/",
+            {"fields": "success,city,latitude,longitude,timezone.id"},
+        )
+
+    @patch("weather.get")
+    def test_bad_location_is_not_saved(self, get):
+        for data in [
+            {"success": False},
+            {"success": True, "latitude": 90.01, "longitude": 0},
+            {"success": True, "latitude": True, "longitude": 0},
+            {"success": True, "latitude": 12, "longitude": float("nan")},
+        ]:
+            get.return_value = data
+            with self.assertRaises(ValueError):
+                weather.locate()
+
+    @patch("weather.get")
+    @patch("weather.time.time", return_value=123456)
+    def test_hourly_temperature_uses_same_call(self, now, get):
+        get.return_value = {
+            "current": {"time": 123456},
+            "hourly": {
+                "time": [125000],
+                "precipitation_probability": [80],
+                "temperature_2m": [18.1],
+            },
+        }
+        result = weather.weather(dict(name="City", lat=50, lon=10))
+        self.assertEqual(result["forecast"], [(125000, 80, 18.1)])
+        self.assertEqual(get.call_count, 1)
+        self.assertIn("temperature_2m", get.call_args.args[1]["hourly"])

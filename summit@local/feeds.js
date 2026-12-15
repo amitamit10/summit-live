@@ -1,6 +1,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import { read } from './scene.js';
+import { read } from './telemetry.js';
+import { isFix, selection, sameCity } from './travel.js';
 import { validCity } from './config.js';
 
 export function isCalendar(data) {
@@ -61,42 +62,119 @@ function cached(file) {
   }
 }
 
-// Give each resource a cache key and expiry. Refresh helpers never run in the
-// animation loop. They are serialized so a cold start needs just one Python process.
+// Travel mode keeps a single current place and report in the private login
+// session directory. A trip never leaves a folder of per-city weather caches.
+export function travelFile(kind) {
+  return GLib.build_filenamev([GLib.get_user_runtime_dir(), 'summit-travel-' + kind + '.json']);
+}
+export function forgetTravel() {
+  for (const kind of ['location', 'weather']) GLib.unlink(travelFile(kind));
+}
+
+function save(file, data, fetched, cancellable) {
+  const out = Gio.File.new_for_path(file);
+  out.replace_contents_bytes_async(
+    new GLib.Bytes(new TextEncoder().encode(JSON.stringify({ data, fetched }))),
+    null,
+    false,
+    Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION,
+    cancellable,
+    (f, r) => {
+      try {
+        f.replace_contents_finish(r);
+      } catch {
+        /* Keep the in-memory value. */
+      }
+    },
+  );
+}
+
+// Serialize requests. A location change replaces the weather resource, never
+// the user's GitHub calendar. Helpers communicate city data over a private pipe.
 export class Feeds {
   constructor(path, options, notify) {
     this.notify = notify;
     this.path = path;
     this.options = options;
     this.resources = [];
-    const define = (kind, arg, ttl, validator) => {
-      const key = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, kind + ':' + arg, -1);
-      const file = GLib.build_filenamev([
-        GLib.get_user_cache_dir(),
-        'summit-' + kind + '-' + key.slice(0, 20) + '.json',
-      ]);
-      const found = cached(file);
-      let due = 0;
-      const now = Date.now() / 1000;
-      if (
-        found &&
-        validator(found.data) &&
-        Number.isFinite(found.fetched) &&
-        found.fetched <= now + 60
-      ) {
-        this[kind] = found.data;
-        due = found.fetched + ttl;
-      }
-      this.resources.push({ kind, arg, ttl, validator, file, due, attempt: 0 });
-    };
-    if (options.weather) define('weather', JSON.stringify(options.city), 1200, isWeather);
+    this.writes = new Gio.Cancellable();
+    if (options.travel === 'network')
+      this.locator = this._define('location', '--locate', 10800, isFix, true);
+    this.syncCity();
     if (options.github && options.layout === 'full') {
-      define('github', options.githubUser, 21600, isCalendar);
+      this._define('github', options.githubUser, 21600, isCalendar);
       if (!this.github && options.githubUser === 'amitamit10') {
         const bundled = cached(path + '/stats.json');
         if (isCalendar(bundled)) this.github = bundled;
       }
     }
+  }
+
+  _define(kind, arg, ttl, validator, temporary = false) {
+    const key = GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, kind + ':' + arg, -1);
+    const file = temporary
+      ? travelFile(kind)
+      : GLib.build_filenamev([
+          GLib.get_user_cache_dir(),
+          'summit-' + kind + '-' + key.slice(0, 20) + '.json',
+        ]);
+    const found = cached(file);
+    const now = Date.now() / 1000;
+    const resource = { kind, arg, ttl, validator, file, due: 0, attempt: 0, fetched: 0 };
+    if (
+      found &&
+      validator(found.data) &&
+      Number.isFinite(found.fetched) &&
+      found.fetched > 0 &&
+      found.fetched <= now + 60 &&
+      (kind !== 'location' || now - found.fetched < 86400)
+    ) {
+      this[kind] = found.data;
+      resource.fetched = found.fetched;
+      resource.due = found.fetched + ttl;
+    }
+    this.resources.push(resource);
+    return resource;
+  }
+
+  syncCity(systemZone = GLib.TimeZone.new_local().get_identifier()) {
+    const old = this.place;
+    if (this.location && Date.now() / 1000 - this.locator.fetched >= 86400) this.location = null;
+    this.systemZone = systemZone;
+    this.place = selection(this.options, this.location, systemZone);
+    this.city = this.place.city;
+    this.zone =
+      this.place.source === 'network' ? GLib.TimeZone.new_identifier(this.place.zone) : null;
+    if (!sameCity(old?.city, this.city)) {
+      this.resources = this.resources.filter((r) => r.kind !== 'weather');
+      this.weather = null;
+      if (this.options.weather) {
+        const city = this.city;
+        this._define(
+          'weather',
+          JSON.stringify(city),
+          1200,
+          (data) => isWeather(data) && sameCity(data.city, city),
+          this.place.source !== 'manual',
+        );
+      }
+      return true;
+    }
+    return old.zone !== this.place.zone;
+  }
+
+  localTime(now = GLib.DateTime.new_now_local()) {
+    return this.zone ? now.to_timezone(this.zone) : now;
+  }
+
+  // Reconnect, wake and time zone notifications can arrive in bursts. Rate
+  // limit lookups and postpone all work until the desktop is exposed again.
+  relocate(manual = false) {
+    if (!this.locator || this.options.offline) return;
+    const now = Date.now() / 1000;
+    const last = this.locator.tried ?? 0;
+    const earliest = last + (manual ? 10 : 90);
+    this.locator.due = Math.min(this.locator.due, Math.max(now, earliest));
   }
 
   update() {
@@ -107,44 +185,41 @@ export class Feeds {
     );
     if (!resource) return;
     const { kind, arg, ttl, file, validator } = resource;
-    // Keep the last successful value on a timeout, offline network or bad payload.
+    resource.tried = now;
     resource.due = now + Math.min(300 * 2 ** resource.attempt, ttl);
     resource.attempt = Math.min(6, resource.attempt + 1);
     const script = kind === 'github' ? 'refresh.py' : 'weather.py';
+    const weather = kind === 'weather';
     try {
       const req = Gio.Subprocess.new(
-        ['/usr/bin/python3', '-I', this.path + '/' + script, arg],
-        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+        ['/usr/bin/python3', '-I', this.path + '/' + script, weather ? '--weather' : arg],
+        Gio.SubprocessFlags.STDOUT_PIPE |
+          Gio.SubprocessFlags.STDERR_SILENCE |
+          (weather ? Gio.SubprocessFlags.STDIN_PIPE : 0),
       );
       this.request = req;
-      req.communicate_utf8_async(null, null, (proc, res) => {
+      req.communicate_utf8_async(weather ? arg : null, null, (proc, res) => {
         try {
           const [, text] = proc.communicate_utf8_finish(res);
-          if (!this.notify || this.request !== proc || !proc.get_successful()) return;
+          if (
+            !this.notify ||
+            this.request !== proc ||
+            !proc.get_successful() ||
+            !this.resources.includes(resource)
+          )
+            return;
           const data = JSON.parse(text);
           if (!validator(data)) return;
           const fetched = Date.now() / 1000;
           this[kind] = data;
           resource.attempt = 0;
+          resource.fetched = fetched;
           resource.due = fetched + ttl;
+          if (kind === 'location') this.syncCity();
+          save(file, data, fetched, this.writes);
           this.notify(kind);
-          const out = Gio.File.new_for_path(file);
-          out.replace_contents_bytes_async(
-            new GLib.Bytes(new TextEncoder().encode(JSON.stringify({ data, fetched }))),
-            null,
-            false,
-            Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION,
-            null,
-            (f, r) => {
-              try {
-                f.replace_contents_finish(r);
-              } catch {
-                /* Keep the in-memory value. */
-              }
-            },
-          );
-        } catch (e) {
-          console.warn('Summit could not update ' + kind, e.message);
+        } catch {
+          // Failed checks leave the last valid value in place. Never log a payload.
         } finally {
           if (this.request === proc) {
             this.request = null;
@@ -161,5 +236,6 @@ export class Feeds {
     this.notify = null;
     this.request?.force_exit();
     this.request = null;
+    this.writes.cancel();
   }
 }
