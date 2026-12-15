@@ -170,3 +170,12 @@ class TravelTests(unittest.TestCase):
         self.assertEqual(result["forecast"], [(125000, 80, 18.1)])
         self.assertEqual(get.call_count, 1)
         self.assertIn("temperature_2m", get.call_args.args[1]["hourly"])
+        self.assertTrue(
+            {
+                "apparent_temperature",
+                "relative_humidity_2m",
+                "uv_index",
+                "wind_gusts_10m",
+            }
+            <= set(get.call_args.args[1]["current"].split(","))
+        )

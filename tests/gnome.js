@@ -2,6 +2,8 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Clutter from 'gi://Clutter';
+import St from 'gi://St';
+import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import { travelFile } from './feeds.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -34,6 +36,24 @@ async function exercise(ext) {
   await delay(3500);
   Main.overview.hide();
   await waitFor(() => ext._motion && ext._visible.has('birds'), 'visible motion');
+  Main.overview.show();
+  await waitFor(() => ext._mirrors.active && ext._visible.has('face'), 'live copies in overview');
+  Main.overview.hide();
+  await waitFor(() => !ext._mirrors.active && ext._visible.has('birds'), 'copies removed');
+  // Use GNOME 46's unlock-dialog container shape on the disposable display.
+  // This test never locks or changes the user's session.
+  const shield = new St.Widget({ style_class: 'screen-shield-background' });
+  const manager = new Background.BackgroundManager({
+    container: shield,
+    monitorIndex: ext._views[0].monitor.index,
+    controlPosition: false,
+  });
+  try {
+    check(!ext._mirrors.active && shield.get_n_children() === 1, 'no dashboard on screen shield');
+  } finally {
+    manager.destroy();
+    shield.destroy();
+  }
   check(!ext._clock && ext._motion, 'one shared animation and dashboard timer');
   const view = ext._views[0];
   check(ext._views.length === 1, 'primary monitor only');
@@ -160,6 +180,15 @@ async function exercise(ext) {
   );
   prefs.set_string('widget', 'hardware');
   await waitFor(() => ext._model.extra.hardware?.free > 0, 'hardware visible on demand');
+  prefs.set_string('widget', 'conditions');
+  await waitFor(
+    () =>
+      ext._model.state.local?.humidity === '54%' &&
+      ext._model.state.local.uv === 3.2 &&
+      !ext._telemetry.pending &&
+      !ext._telemetry.traffic,
+    'local weather widget without sensor polling',
+  );
   prefs.set_string('widget', 'battery');
   await waitFor(
     () => 'battery' in ext._model.extra && !ext._telemetry.pending,
@@ -205,6 +234,10 @@ async function exercise(ext) {
     ext._model.now.get_timezone().get_identifier() === zone;
   GLib.file_set_contents(destination, 'Los Angeles');
   feeds.locator.tried -= 100;
+  ext._network.emit('network-changed', false);
+  feeds.relocate(true);
+  ext._sync();
+  check(!feeds.connected && !feeds.request, 'no requests while disconnected');
   ext._network.emit('network-changed', true);
   await waitFor(
     () => arrived('Los Angeles', 'America/Los_Angeles'),

@@ -106,6 +106,22 @@ function forecast(c, hours) {
   });
 }
 
+function localWeather(c, data) {
+  const cells = [
+    ['feel', 'Feels like', data.feel, accent],
+    ['humidity', 'Humidity', data.humidity, 0x9ed8dd],
+    data.uv === null
+      ? ['gust', 'Gusts', data.gust, 0x9de0c8]
+      : ['uv', 'UV index', data.uv, data.uv >= 6 ? accent : 0xffdb97],
+  ];
+  cells.forEach(([icon, name, value, color], i) => {
+    const x = 6 + i * 282;
+    symbol(c, x + 21, 39, icon, color, 0.88);
+    type(c, x + 56, 55, name, 42, 600, muted, 207);
+    type(c, x, 163, value, 73, 800, ink, 257);
+  });
+}
+
 export function rate(n) {
   if (!Number.isFinite(n)) return '—';
   const power = Math.max(0, Math.min(3, Math.floor(Math.log10(Math.max(1, n)) / 3)));
@@ -269,6 +285,9 @@ export function dashboard(c, model, part = 'extra') {
       return clock(c, model);
     case 'forecast':
       if (model.state.outlook.length === 5) return forecast(c, model.state.outlook);
+      break;
+    case 'conditions':
+      if (model.state.local) return localWeather(c, model.state.local);
       break;
   }
   return arc(c, model);

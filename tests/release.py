@@ -39,8 +39,10 @@ with ZipFile(root / extension) as z:
         "refresh.py",
         "ridges.png",
         "pass.png",
+        "pines.png",
         "flight.png",
         "travel.js",
+        "mirrors.js",
         "widgets.js",
         "telemetry.js",
         "grain.png",
@@ -48,7 +50,8 @@ with ZipFile(root / extension) as z:
         "schemas/org.gnome.shell.extensions.summit.gschema.xml",
     }
     assert required.issubset(names)
-    assert json.loads(z.read("metadata.json"))["version"] == 5
+    metadata = json.loads(z.read("metadata.json"))
+    assert metadata["version"] == 6 and metadata["version-name"] == "5.1.0"
     for name in names:
         assert not name.startswith(("/", ".")) and ".." not in name
         assert name.endswith((".js", ".json", ".py", ".xml", ".png", ".compiled"))

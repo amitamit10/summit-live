@@ -1,9 +1,10 @@
 {
   "uuid": "summit@local",
   "name": "Summit Live",
-  "description": "An animated ink landscape with a layered clock, travel weather and optional live widgets for daylight, network, hardware and GitHub activity.",
+  "description": "An animated ink landscape with a layered clock and meters, automatic travel weather, and live widgets for daylight, power, traffic, hardware and GitHub activity.",
   "url": "https://github.com/amitamit10/summit-live",
   "settings-schema": "org.gnome.shell.extensions.summit",
   "shell-version": ["46"],
-  "version": 5
+  "version": 6,
+  "version-name": "5.1.0"
 }

@@ -3,8 +3,7 @@ import Cogl from 'gi://Cogl';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Mtk from 'gi://Mtk';
 import St from 'gi://St';
-import { artTransform, composition, strip, panels, waves } from './scene.js';
-import { landscape } from './sky.js';
+import { artTransform, backdrop, composition, strip, panels, waves } from './scene.js';
 import {
   flight,
   wings,
@@ -148,6 +147,7 @@ export class Display {
     this.parts = new Map();
     this.visible = new Set();
     const box = composition(width, height, options);
+    const strips = panels(box, options);
     const device = Math.max(1, global.display.get_monitor_scale(monitor.index));
     const area = (name, x, y, w, h, paintArea, zoom = 1) => {
       const actor = new St.DrawingArea({ reactive: false });
@@ -179,18 +179,7 @@ export class Display {
       0,
       width,
       height,
-      (c) => {
-        artTransform(c, box, options);
-        landscape(
-          c,
-          model.state,
-          model.art,
-          box.sy / box.sx,
-          box.portrait,
-          options.depth,
-          box.footer,
-        );
-      },
+      (c) => backdrop(c, box, strips, model),
       Math.max(1, (device * Math.max(width, height)) / 1920),
     );
 
@@ -226,7 +215,11 @@ export class Display {
         width: w * box.sx,
         height: h * box.sy,
       };
-      this.parts.set(name, { actor, rect, draw: create(actor, model, device, box.sy / box.sx) });
+      this.parts.set(name, {
+        actor,
+        rect,
+        draw: create(actor, model, device, box.sy / box.sx),
+      });
     };
     retained('birds', 1980, 422, 940, 380, birdLayer);
     effect('glints', 2320, 1460, 840, 175, (c, s, t) => glints(c, s, t, box.sy / box.sx), 512);
@@ -249,7 +242,7 @@ export class Display {
         Math.max(1, (device * width) / 1920),
       );
     }
-    for (const panel of panels(box, options)) {
+    for (const panel of strips) {
       const { part, x, y, w, h, scale } = panel;
       area(part, x, y, w * scale, h * scale, (c) => strip(c, panel, box, model));
     }
@@ -267,10 +260,11 @@ export class Display {
     this.parts.get('stars').actor.visible = s.night > 0.6 && s.clouds < 0.8;
   }
 
-  exposure(work, windows) {
+  exposure(work, windows, mirrored) {
     const previously = this.visible;
     this.visible = new Set();
-    if (!this.root.mapped || !exposed(work, windows)) return;
+    // Copies can show the artwork while the desktop itself is hidden.
+    if (!(mirrored || this.root.mapped) || !exposed(work, windows)) return;
     for (const [name, { actor, rect, draw }] of this.parts) {
       if (actor.visible && exposed(intersect(rect, work), windows)) {
         this.visible.add(name);

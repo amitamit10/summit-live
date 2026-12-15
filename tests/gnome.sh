@@ -37,8 +37,13 @@ gsettings get $sch city | grep Kyoto
 bash "$HOME/kit/install.sh" --travel
 gsettings get $sch location-mode | grep -q network
 gsettings get $sch offline | grep -q true
+bash "$HOME/kit/install.sh" --timezone
+gsettings get $sch location-mode | grep -q timezone
+gsettings get $sch offline | grep -q true
 gsettings reset $sch location-mode
 if bash "$HOME/kit/install.sh" --offline --travel; then exit 1; fi
+if bash "$HOME/kit/install.sh" --timezone --travel; then exit 1; fi
+if bash "$HOME/kit/install.sh" --unknown; then exit 1; fi
 gsettings get $sch city | grep Kyoto
 unset GSETTINGS_SCHEMA_DIR
 # Inject fixed weather and test assertions only in the isolated copy.

@@ -27,7 +27,7 @@ function rand(i) {
 // Sample soft radial light once on a small grid. Scaling the smooth texture
 // avoids evaluating a radial gradient across a million pixels in Shell.
 const lights = new Map();
-function glow(c, x, y, r, col, alpha) {
+export function glow(c, x, y, r, col, alpha) {
   if (alpha < 0.003) return;
   const size = 160;
   let texture = lights.get(col);
@@ -156,6 +156,22 @@ export function loadArt(path) {
       if (!this._flight) this._flight = Cairo.ImageSurface.createFromPNG(path + '/flight.png');
       return this._flight;
     },
+    get pines() {
+      if (!this._pines) {
+        const src = Cairo.ImageSurface.createFromPNG(path + '/pines.png');
+        // Only the silhouette matters. An 8-bit mask needs 158 KiB.
+        this._pines = new Cairo.ImageSurface(Cairo.Format.A8, src.getWidth(), src.getHeight());
+        const c = new Cairo.Context(this._pines);
+        try {
+          c.setSourceSurface(src, 0, 0);
+          c.paint();
+        } finally {
+          c.$dispose();
+          src.finish();
+        }
+      }
+      return this._pines;
+    },
     // Bind the extra pass into the existing ridge surface once. Its alpha
     // doubles as the digit mask, without a second permanent copy of the pines.
     terrain(layered) {
@@ -282,6 +298,9 @@ export function landscape(c, s, art, aspect = 1, portrait = false, depth = false
     c.setSource(vignette);
     c.paint();
   }
+}
+
+export function paper(c, art) {
   c.save();
   c.identityMatrix();
   const pattern = new Cairo.SurfacePattern(art.grain);

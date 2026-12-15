@@ -72,6 +72,7 @@ for (const [i, widget] of [
   'hardware',
   'world',
   'battery',
+  'conditions',
   'off',
 ].entries()) {
   rows.widget.selected = i;

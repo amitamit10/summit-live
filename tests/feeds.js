@@ -43,11 +43,22 @@ if (
 )
   throw Error('Expected cache hit');
 const state = conditions(GLib.DateTime.new_now_local(), replay.city, replay.weather, options);
+const current = conditions(GLib.DateTime.new_now_local(), replay.city, replay.weather, {
+  ...options,
+  widget: 'conditions',
+});
+if (!current.local?.humidity.endsWith('%') || !current.local.feel.endsWith('°C'))
+  throw Error('Expected current humidity, apparent temperature and UV index or gusts');
 if (state.outlook.length !== 5 || state.outlook.some((point) => !point.degrees.endsWith('°')))
   throw Error('Expected a live five-hour forecast with temperatures');
 const other = new Feeds(
   base,
-  { ...options, githubUser: 'tester', city: { name: 'New city', lat: 0, lon: 0 }, offline: true },
+  {
+    ...options,
+    githubUser: 'tester',
+    city: { name: 'New city', lat: 0, lon: 0 },
+    offline: true,
+  },
   () => {},
 );
 other.update();

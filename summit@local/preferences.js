@@ -374,7 +374,7 @@ export function preferences(window, settings, path) {
     screen,
     'depth',
     'Layered mountains',
-    'Let the treeline cross the clock and place widgets over the forest. Tall screens use the compact layout.',
+    'Let the pines cross the clock and system meters. Tall screens use the compact layout.',
   );
   toggle(screen, 'contours', 'Contour lines');
   toggle(
@@ -412,9 +412,10 @@ export function preferences(window, settings, path) {
       'Hardware',
       'World clock',
       'Battery power',
+      'Local conditions',
       'Nothing',
     ],
-    ['auto', 'sun', 'forecast', 'network', 'hardware', 'world', 'battery', 'off'],
+    ['auto', 'sun', 'forecast', 'network', 'hardware', 'world', 'battery', 'conditions', 'off'],
   );
   const zones = [...new Set(['UTC', 'Asia/Jerusalem', ...zoneTable().keys()])].sort();
   choice(
@@ -603,6 +604,8 @@ export function preferences(window, settings, path) {
         'Five upcoming temperatures and rain chances. Falls back to daylight without a recent report.',
       network: 'Live download and upload rates with a minute of local history',
       hardware: 'Processor temperature or load, free disk space and uptime',
+      conditions:
+        'Feels-like temperature, humidity and UV index. After sunset, wind gusts replace UV. Shows daylight without current weather.',
       battery:
         'Power over 15 minutes, stored energy and time estimates from UPower. Shows daylight without a battery.',
       world: 'A second clock with date and time difference, updated for daylight saving',
@@ -639,5 +642,17 @@ export function preferences(window, settings, path) {
     closePreview();
     return false;
   });
-  return { scene, dashboard, data, rows, login, city, canvas, picker, exportImage, place, locate };
+  return {
+    scene,
+    dashboard,
+    data,
+    rows,
+    login,
+    city,
+    canvas,
+    picker,
+    exportImage,
+    place,
+    locate,
+  };
 }

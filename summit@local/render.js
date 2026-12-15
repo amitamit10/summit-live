@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
-import { waves, artTransform, panels, strip, composition } from './scene.js';
-import { conditions, landscape } from './sky.js';
+import { waves, artTransform, panels, strip, composition, backdrop } from './scene.js';
+import { conditions } from './sky.js';
 import { birds, glints, stars, precipitation } from './motion.js';
 
 export function draw(
@@ -20,10 +20,12 @@ export function draw(
 ) {
   const state = conditions(now, city, weather, options),
     box = composition(width, height, options);
+  const model = { art, now, state, meters, options, extra, feeds: { github: stats, place } };
+  const strips = panels(box, options);
   c.save();
+  backdrop(c, box, strips, model);
   c.save();
   artTransform(c, box, options);
-  landscape(c, state, art, box.sy / box.sx, box.portrait, options.depth, box.footer);
   if (state.night < 0.6 && !state.storm) birds(c, t, art.flight);
   glints(c, state, t, box.sy / box.sx);
   c.translate(1980, 0);
@@ -37,15 +39,14 @@ export function draw(
     waves(c, state.night >= 0.47);
     c.restore();
   }
-  const model = { art, now, state, meters, options, extra, feeds: { github: stats, place } };
-  for (const panel of panels(box, options)) {
+  for (const panel of strips) {
     const { x, y, w, h, scale } = panel;
     c.save();
     c.translate(x, y);
     c.rectangle(0, 0, w * scale, h * scale);
     c.clip();
-    // On the desktop the clock already has its own transparent drawing area.
-    const mask = box.depth && panel.part === 'face';
+    // On the desktop each strip already has its own transparent drawing area.
+    const mask = box.depth && (panel.part === 'face' || panel.part === 'meters');
     if (mask) c.pushGroup();
     strip(c, panel, box, model);
     if (mask) {
@@ -87,6 +88,10 @@ export function example(index) {
     weather_code: code,
     cloud_cover: cloud,
     temperature_2m: temp,
+    apparent_temperature: temp - 2,
+    relative_humidity_2m: [73, 58, 92, 71, 98, 88, 64][index],
+    uv_index: [0.2, 3.4, 0.6, 0, 1, 2, 0][index],
+    wind_gusts_10m: code === 63 ? 44 : 16,
     wind_speed_10m: code === 63 ? 22 : 7,
     wind_direction_10m: 240,
     forecast: [0, 1, 2, 3, 4].map((i) => [

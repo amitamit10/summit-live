@@ -67,12 +67,24 @@ check(
 manual.stop();
 store(west);
 const live = new Feeds(path, options, onUpdate);
+live.networkChanged(false);
+live.update();
+check(!live.request && !live.locator.tried, 'No helper started without a network route');
+live.networkChanged(true);
+live.update();
+check(!!live.request && live.active === live.locator, 'Connection starts a lookup');
+live.networkChanged(false);
+check(!live.request && !live.active, 'Disconnect drops the old lookup');
+live.locator.tried -= 100;
+live.networkChanged(true);
 live.paused = true;
 live.relocate();
 live.update();
 check(!live.request, 'No automatic network when covered');
 live.paused = false;
 live.update();
+live.networkChanged(true);
+const followUp = live.locator.due;
 await until(
   () => calls.length === 2 && read(travelFile('weather')).length > 0,
   'fresh place and weather',
@@ -80,6 +92,10 @@ await until(
 check(
   calls.join(',') === 'location,weather' && live.weather.city.name === west.name,
   'Resolve before weather',
+);
+check(
+  live.locator.due === followUp && followUp <= live.locator.tried + 91,
+  'An overlapping network change is still scheduled after success',
 );
 check(
   live.city.name === west.name && live.localTime(example(1).now).get_hour() === 2,
@@ -97,7 +113,7 @@ const replay = new Feeds(path, { ...options, offline: true }, onUpdate);
 replay.update();
 check(!replay.request && replay.weather?.city.name === west.name, 'Offline session replay');
 replay.stop();
-const before = live.locator.due;
+const before = (live.locator.due = live.locator.fetched + live.locator.ttl);
 live.relocate();
 check(
   live.locator.due < before && live.locator.due >= live.locator.tried + 89,

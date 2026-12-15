@@ -24,6 +24,30 @@ test(!isWeather({ ...weather, cloud_cover: 114 }), 'Reject broken reports');
 test(!isWeather({ ...weather, wind_direction_10m: NaN }), 'Reject non-finite readings');
 test(conditions(now, city, weather, { imperial: true }).temperature === '66°F', 'Fahrenheit');
 test(conditions(now, city, weather, { imperial: true }).speed === '4 mph', 'Imperial wind');
+const liveOptions = { widget: 'conditions' };
+const detailed = (overrides, time = now) =>
+  conditions(time, city, { ...weather, ...overrides }, liveOptions).local;
+test(!base.local, 'Skip unused local conditions');
+test(detailed().feel === '17°C' && detailed().humidity === '58%', 'Feels-like and humidity');
+test(detailed().uv === 3.4 && detailed().gust === null, 'Daytime UV');
+test(detailed({ uv_index: 0 }).uv === 0, 'Zero UV is a valid reading');
+test(detailed({ uv_index: null }).gust === '16 km/h', 'Gusts when UV is missing');
+test(
+  !detailed({ apparent_temperature: null }) && !detailed({ relative_humidity_2m: 120 }),
+  'Incomplete current weather',
+);
+test(!detailed({ uv_index: -1, wind_gusts_10m: 550 }), 'Ignore invalid UV and gusts');
+test(!detailed({}, now.add_hours(2)), 'Hide stale conditions');
+test(!detailed({ city: { ...city, lat: 0 } }), 'Hide previous city conditions');
+const moonlit = example(3);
+const afterDark = conditions(moonlit.now, city, moonlit.weather, {
+  ...liveOptions,
+  imperial: true,
+}).local;
+test(
+  afterDark.gust === '10 mph' && afterDark.uv === null && afterDark.feel === '39°F',
+  'Night gusts and imperial units',
+);
 
 for (const [code, flag] of [
   [45, 'fog'],

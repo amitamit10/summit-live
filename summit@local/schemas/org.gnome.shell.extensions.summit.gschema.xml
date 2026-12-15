@@ -14,7 +14,7 @@
       <default>'system'</default>
     </key>
     <key name="widget" type="s">
-      <choices><choice value="auto"/><choice value="sun"/><choice value="forecast"/><choice value="network"/><choice value="hardware"/><choice value="world"/><choice value="battery"/><choice value="off"/></choices>
+      <choices><choice value="auto"/><choice value="sun"/><choice value="forecast"/><choice value="network"/><choice value="hardware"/><choice value="world"/><choice value="battery"/><choice value="conditions"/><choice value="off"/></choices>
       <default>'auto'</default>
     </key>
     <key name="home-zone" type="s"><default>'Asia/Jerusalem'</default></key>

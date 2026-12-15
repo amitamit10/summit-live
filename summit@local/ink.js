@@ -78,6 +78,42 @@ export function symbol(c, x, y, name, color, size = 1) {
     }
     line(-12, -8, -12, 10);
     line(13, -6, 13, 0, 7, 6, 0, 6);
+  } else if (name === 'feel') {
+    c.arc(0, 10, 12, -Math.PI / 4, (5 * Math.PI) / 4);
+    c.lineTo(-8.5, -15);
+    c.arc(0, -15, 8.5, Math.PI, 2 * Math.PI);
+    c.closePath();
+    c.stroke();
+    line(0, -6, 0, 11);
+    c.arc(0, 10, 5, 0, 2 * Math.PI);
+    c.fill();
+  } else if (name === 'humidity') {
+    c.moveTo(0, -24);
+    c.curveTo(4, -15, 16, -5, 16, 6);
+    c.arc(0, 6, 16, 0, Math.PI);
+    c.curveTo(-16, -5, -4, -15, 0, -24);
+    c.stroke();
+    c.arc(0, 6, 8, Math.PI / 2, Math.PI);
+    c.stroke();
+  } else if (name === 'uv') {
+    c.arc(0, 0, 12, 0, Math.PI * 2);
+    c.stroke();
+    for (let i = 0; i < 8; i++) {
+      c.rotate(Math.PI / 4);
+      line(0, -19, 0, -24);
+    }
+  } else if (name === 'gust') {
+    for (const [length, y, up] of [
+      [1, -9, true],
+      [16, 0, true],
+      [8, 9, false],
+    ]) {
+      c.moveTo(-23, y);
+      c.lineTo(length, y);
+      if (up) c.arcNegative(length, y - 7, 7, Math.PI / 2, -Math.PI);
+      else c.arc(length, y + 7, 7, -Math.PI / 2, Math.PI);
+      c.stroke();
+    }
   } else if (name === 'charge') {
     c.moveTo(2, -21);
     c.lineTo(-13, 2);

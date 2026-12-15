@@ -8,6 +8,7 @@ import { optionsFrom } from './config.js';
 import { Telemetry } from './telemetry.js';
 import { Feeds, forgetTravel } from './feeds.js';
 import { Display } from './layers.js';
+import { Mirrors } from './mirrors.js';
 import { Meters, cadence, IdlePause, savesWhenIdle } from './power.js';
 import { conditions, loadArt } from './sky.js';
 
@@ -55,10 +56,10 @@ export default class Summit extends Extension {
     this._settings.get_uint('locate-revision');
     listen(this._network, ['network-changed'], (_, available) => {
       const feeds = this._model?.feeds;
-      if (available && feeds?.locator && !feeds.options.offline) {
-        feeds.relocate();
-        if (!feeds.paused) this._scheduleVisibility();
-      }
+      if (!feeds || feeds.options.offline) return;
+      const resumed = available && !feeds.connected;
+      feeds.networkChanged(available);
+      if (available && !feeds.paused && (resumed || feeds.locator)) this._scheduleVisibility();
     });
     listen(this._desktop, ['changed::clock-format'], () => this._configure('clock-format'));
     listen(Main.layoutManager, ['monitors-changed'], rebuild);
@@ -83,6 +84,7 @@ export default class Summit extends Extension {
       ['size-changed', 'map', 'minimize', 'unminimize', 'destroy'],
       visibility,
     );
+    this._mirrors = new Mirrors(this);
     this._configure();
   }
 
@@ -126,6 +128,7 @@ export default class Summit extends Extension {
         this._scheduleVisibility();
       });
     feeds.options = options;
+    if (!active) feeds.connected = this._network.network_available;
     const now = feeds.localTime();
     const state = conditions(now, feeds.city, feeds.weather, options);
     this._telemetry = new Telemetry();
@@ -149,6 +152,7 @@ export default class Summit extends Extension {
       this._views.push(view);
       layout._backgroundGroup.add_child(view.root);
     }
+    this._mirrors.refresh();
     this._sync();
   }
 
@@ -168,19 +172,24 @@ export default class Summit extends Extension {
       .filter(
         (w) =>
           !w.minimized &&
+          // Desktop icons live in a full-screen window; it must not count as cover.
+          !w.customJS_ding?._keepAtBottom &&
           w.showing_on_its_workspace() &&
           w.get_window_type() === Meta.WindowType.NORMAL,
       )
       .slice(0, 24)
       .map((w) => w.get_frame_rect());
+    // The slide and overview show copies, whatever covers the real desktop.
     this._visible = new Set();
     for (const view of this._views) {
       const { monitor } = view;
-      const work =
-        Main.sessionMode.isLocked || monitor.inFullscreen
+      const mirrored = !Main.sessionMode.isLocked && this._mirrors.shows(monitor.index);
+      const work = mirrored
+        ? monitor
+        : Main.sessionMode.isLocked || monitor.inFullscreen
           ? null
           : workspace.get_work_area_for_monitor(monitor.index);
-      view.exposure(work, windows);
+      view.exposure(work, mirrored ? [] : windows, mirrored);
       for (const part of view.visible) this._visible.add(part);
     }
   }
@@ -327,6 +336,8 @@ export default class Summit extends Extension {
 
   disable() {
     this._running = false;
+    this._mirrors.destroy();
+    this._mirrors = null;
     this._idle.stop();
     this._idle = null;
     this._pulse = null;

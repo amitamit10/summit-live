@@ -62,7 +62,10 @@ def weather(city):
         dict(
             latitude=city["lat"],
             longitude=city["lon"],
-            current="temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m",
+            current=(
+                "temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,"
+                "apparent_temperature,relative_humidity_2m,uv_index,wind_gusts_10m"
+            ),
             hourly="precipitation_probability,temperature_2m",
             forecast_hours=10,
             timeformat="unixtime",

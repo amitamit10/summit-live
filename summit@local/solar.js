@@ -103,6 +103,30 @@ export function degrees(value, imperial) {
   return Math.round(imperial ? value * 1.8 + 32 : value) + '°';
 }
 
+// These optional fields arrive with the current weather. Old caches and
+// partial reports still drive the scene if the extra values are missing.
+function localConditions(w, elevation, imperial) {
+  if (!w) return null;
+  const within = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
+  const {
+    apparent_temperature: feel,
+    relative_humidity_2m: humidity,
+    uv_index: uv,
+    wind_gusts_10m: gust,
+  } = w;
+  if (!within(feel, -150, 120) || !within(humidity, 0, 100)) return null;
+  const displayUV = elevation > 0 && within(uv, 0, 50);
+  if (!displayUV && !within(gust, 0, 500)) return null;
+  return {
+    feel: degrees(feel, imperial) + (imperial ? 'F' : 'C'),
+    humidity: Math.round(humidity) + '%',
+    uv: displayUV ? Math.round(uv * 10) / 10 : null,
+    gust: displayUV
+      ? null
+      : Math.round(gust * (imperial ? 0.621371 : 1)) + (imperial ? ' mph' : ' km/h'),
+  };
+}
+
 export function daylight(now, s) {
   const { event, previous } = s;
   if (
@@ -211,6 +235,7 @@ export function conditions(now, city, w, options = {}) {
   }
   return {
     ...sun,
+    local: options.widget === 'conditions' ? localConditions(w, sun.elevation, imperial) : null,
     eventLabel,
     clouds,
     fog,

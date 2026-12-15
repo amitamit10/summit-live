@@ -1,7 +1,7 @@
 import Cairo from 'cairo';
 import { type, bar, symbol } from './ink.js';
 import { dashboard, nightInk } from './widgets.js';
-import { paint, palette, mix } from './sky.js';
+import { glow, paint, palette, mix, landscape, paper } from './sky.js';
 
 export { read } from './telemetry.js';
 
@@ -182,6 +182,33 @@ function depthClock(c, panel, box, model) {
   c.restore();
 }
 
+// Anchor a grove to the meter strip. The landscape receives the trees once,
+// then each meter update needs only a narrow band of the same mask.
+function pines(c, art) {
+  c.translate(-172, 0);
+  c.scale(2, 2);
+  c.maskSurface(art.pines, 0, 0);
+}
+
+// The Shell, preview, exports and film all use the same stacking order.
+export function backdrop(c, box, strips, { options, state, art }) {
+  c.save();
+  artTransform(c, box, options);
+  landscape(c, state, art, box.sy / box.sx, box.portrait, options.depth, box.footer);
+  c.restore();
+  const panel = box.depth && strips.find((part) => part.part === 'meters');
+  if (panel) {
+    c.save();
+    c.translate(panel.x, panel.y);
+    c.scale(panel.scale, panel.scale);
+    glow(c, 415, 190, 619, 0x83ada0, 0.11);
+    paint(c, mix(0x05171a, 0x04101d, state.night));
+    pines(c, art);
+    c.restore();
+  }
+  paper(c, art);
+}
+
 export function strip(c, panel, box, model) {
   const { now, meters, feeds, state: s, options } = model;
   const { part } = panel;
@@ -192,7 +219,17 @@ export function strip(c, panel, box, model) {
   if (part === 'seconds') return seconds(c, now, s);
   if (part === 'extra') return dashboard(c, model);
   if (part === 'meters') {
-    if (box.depth) return dashboard(c, model, 'meters');
+    if (box.depth) {
+      dashboard(c, model, 'meters');
+      c.save();
+      c.rectangle(0, 219, panel.w, 9);
+      c.clip();
+      c.setOperator(Cairo.Operator.DEST_OUT);
+      c.setSourceRGBA(0, 0, 0, 1);
+      pines(c, model.art);
+      c.restore();
+      return;
+    }
     return systemStrip(c, meters, s);
   }
   if (part === 'github') {

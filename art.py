@@ -369,3 +369,45 @@ pass_art = canvas.crop((0, 680, 2016, 1460)).resize(
     (1008, 390), Image.Resampling.LANCZOS
 )
 pass_art.save(ROOT / "pass.png", optimize=True)
+
+# A small foreground print in meter coordinates. The outer trees can climb
+# up the sides. Only short tips are allowed between the values and their bars.
+random.seed(890)
+canvas = Image.new("RGBA", (1200, 540))
+pen = ImageDraw.Draw(canvas)
+for x, top in [
+    (-111, 112),
+    (-66, 40),
+    (-15, 173),
+    (48, 270),
+    (98, 245),
+    (178, 276),
+    (217, 205),
+    (257, 180),
+    (292, 233),
+    (326, 254),
+    (412, 260),
+    (499, 217),
+    (548, 192),
+    (579, 243),
+    (646, 241),
+    (688, 263),
+    (749, 231),
+    (802, 197),
+    (848, 176),
+    (907, 77),
+    (968, 144),
+]:
+    fir(pen, x + 172, 541, 541 - top, "#ffffff", r(-9, 9))
+for x in range(8, 1200, 7):
+    fir(pen, x, 548, r(138, 261), "#ffffff", r(-6, 6))
+# Fade into the existing forest on the sides and at the roots.
+alpha = np.array(canvas.getchannel("A"), dtype=float)
+alpha *= np.interp(np.arange(1200), [0, 110, 1080, 1199], [0, 1, 1, 0])
+alpha *= np.interp(np.arange(540), [365, 539], [1, 0])[:, None]
+mask = Image.fromarray(alpha.astype("uint8")).resize(
+    (600, 270), Image.Resampling.LANCZOS
+)
+pines = Image.new("LA", mask.size, (0, 0))
+pines.putalpha(mask)
+pines.save(ROOT / "pines.png", optimize=True)

@@ -94,6 +94,7 @@ function save(file, data, fetched, cancellable) {
 export class Feeds {
   constructor(path, options, notify) {
     this.notify = notify;
+    this.connected = true;
     this.path = path;
     this.options = options;
     this.resources = [];
@@ -167,6 +168,21 @@ export class Feeds {
     return this.zone ? now.to_timezone(this.zone) : now;
   }
 
+  networkChanged(available) {
+    this.connected = available;
+    if (!available) {
+      // Don't accept an in-flight location or forecast from the old connection.
+      if (this.request) {
+        this.request.force_exit();
+        this.request = null;
+        this.active.due = this.active.tried + 10;
+        this.active = null;
+      }
+      return;
+    }
+    this.relocate();
+  }
+
   // Reconnect, wake and time zone notifications can arrive in bursts. Rate
   // limit lookups and postpone all work until the desktop is exposed again.
   relocate(manual = false) {
@@ -178,7 +194,8 @@ export class Feeds {
   }
 
   update() {
-    if (!this.notify || this.request || this.options.offline || this.paused) return;
+    if (!this.notify || !this.connected || this.request || this.options.offline || this.paused)
+      return;
     const now = Date.now() / 1000;
     const resource = this.resources.find(
       (item) => item.due <= now || item.due > now + item.ttl + 90,
@@ -186,7 +203,8 @@ export class Feeds {
     if (!resource) return;
     const { kind, arg, ttl, file, validator } = resource;
     resource.tried = now;
-    resource.due = now + Math.min(300 * 2 ** resource.attempt, ttl);
+    const retryAt = now + Math.min(300 * 2 ** resource.attempt, ttl);
+    resource.due = retryAt;
     resource.attempt = Math.min(6, resource.attempt + 1);
     const script = kind === 'github' ? 'refresh.py' : 'weather.py';
     const weather = kind === 'weather';
@@ -198,6 +216,7 @@ export class Feeds {
           (weather ? Gio.SubprocessFlags.STDIN_PIPE : 0),
       );
       this.request = req;
+      this.active = resource;
       req.communicate_utf8_async(weather ? arg : null, null, (proc, res) => {
         try {
           const [, text] = proc.communicate_utf8_finish(res);
@@ -214,7 +233,9 @@ export class Feeds {
           this[kind] = data;
           resource.attempt = 0;
           resource.fetched = fetched;
-          resource.due = fetched + ttl;
+          // A second network change can arrive while a successful lookup is
+          // in flight. Preserve its earlier, rate-limited follow-up check.
+          if (resource.due === retryAt) resource.due = fetched + ttl;
           if (kind === 'location') this.syncCity();
           save(file, data, fetched, this.writes);
           this.notify(kind);
@@ -223,6 +244,7 @@ export class Feeds {
         } finally {
           if (this.request === proc) {
             this.request = null;
+            this.active = null;
             this.update();
           }
         }
@@ -236,6 +258,7 @@ export class Feeds {
     this.notify = null;
     this.request?.force_exit();
     this.request = null;
+    this.active = null;
     this.writes.cancel();
   }
 }

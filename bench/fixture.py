@@ -55,6 +55,7 @@ if os.getenv("SUMMIT_WIDGET_CASE"):
         const {extra, options, state} = this._model;
         if (options.widget !== expected || !this._visible.has('extra') ||
             (expected === 'forecast' && state.outlook.length !== 5) ||
+            (expected === 'conditions' && state.local?.uv !== 3.2) ||
             (expected === 'world' && options.homeZone !== 'America/New_York') ||
             (expected === 'hardware' && !extra.hardware?.free) ||
             (expected === 'network' && !extra.network?.history.length) ||
@@ -74,6 +75,7 @@ s = s[:i] + """
     const precip=['rain','snow','storm'].includes(mode);
     w={city,time:now.to_unix(),temperature_2m:17,weather_code:({rain:63,snow:73,storm:95})[mode]||0,
        wind_speed_10m:18,wind_direction_10m:270,cloud_cover:precip?90:12,
+       apparent_temperature:15,relative_humidity_2m:54,uv_index:3.2,wind_gusts_10m:30,
        forecast:[1,2,3,4,5].map(j=>[now.to_unix()+j*3600,precip?70:0,17-j])};
 """ + s[i:]
 path.write_text(s if "import GLib" in s else "import GLib from 'gi://GLib';\n" + s)

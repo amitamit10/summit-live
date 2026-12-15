@@ -1,4 +1,4 @@
-"""Check the public WebP loop and the eight scenes in the release film."""
+"""Check the public WebP loop and the nine scenes in the release film."""
 
 import os
 import subprocess
@@ -11,7 +11,7 @@ from PIL import Image, ImageChops, ImageStat
 ROOT = Path(__file__).resolve().parents[1]
 GALLERY = ROOT / "preview"
 FILM = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "Summit-weather.mp4"
-STILLS = ("6", "9", "11", "12", "14", "17", "22", "travel")
+STILLS = ("6", "9", "11", "12", "14", "conditions", "17", "22", "travel")
 
 
 def changes(first, last, rect, threshold):
@@ -53,7 +53,7 @@ def film():
                 FILM,
                 "-an",
                 "-vf",
-                r"select=not(mod(n\,60))+eq(mod(n\,60)\,40)+eq(n\,479)",
+                r"select=not(mod(n\,60))+eq(mod(n\,60)\,40)+eq(n\,539)",
                 "-fps_mode",
                 "passthrough",
                 "-threads",
@@ -63,7 +63,7 @@ def film():
             check=True,
         )
         samples = sorted(Path(folder).glob("*.png"))
-        assert len(samples) == 2 * len(STILLS) + 1, "Expected 480 frames"
+        assert len(samples) == 2 * len(STILLS) + 1, "Expected 540 frames"
         for i, name in enumerate(STILLS):
             with (
                 Image.open(GALLERY / (name + ".webp")) as still,
@@ -93,5 +93,5 @@ if __name__ == "__main__":
     loop()
     film()
     print(
-        "Verified the 24-second animated loop, all eight video scenes and their gallery images."
+        "Verified the 24-second animated loop, all nine video scenes and their gallery images."
     )
