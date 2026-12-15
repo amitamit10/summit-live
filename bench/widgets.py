@@ -63,15 +63,19 @@ def load(folder):
             )
             for trial in range(1, ROUNDS + 1)
         ]
-        result[widget] = list(map(median, zip(*trials)))
+        cpus = [trial[0] for trial in trials]
+        result[widget] = [*map(median, zip(*trials)), min(cpus), max(cpus)]
     return result
 
 
 def report(folder):
-    print("| Widget | CPU | RSS | PSS | Calls/s |")
-    print("|---|---:|---:|---:|---:|")
-    for widget, (cpu, rss, pss, rate) in load(folder).items():
-        print(f"| {widget.title()} | {cpu:.2f}% | {rss:.1f} | {pss:.1f} | {rate:.2f} |")
+    print("| Widget | Median CPU | CPU range | RSS | PSS | Calls/s |")
+    print("|---|---:|---:|---:|---:|---:|")
+    for widget, (cpu, rss, pss, rate, low, high) in load(folder).items():
+        print(
+            f"| {widget.title()} | {cpu:.2f}% | {low:.2f}–{high:.2f}% |"
+            f" {rss:.1f} | {pss:.1f} | {rate:.2f} |"
+        )
 
 
 if __name__ == "__main__":

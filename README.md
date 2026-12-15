@@ -92,7 +92,7 @@ The artwork is included. A normal build needs Bash, Python 3, GJS with Cairo, Pa
 | `./tests/ui.sh` | Test preferences, simulated trips, cache recovery and 4K export in Xvfb. Requires GTK 4 and libadwaita 1.5. |
 | `./tests/ui.sh --network` | Also test city search, live forecasts, GitHub and an IPWHOIS lookup of a fixed public reference address. |
 | `./tests/gnome.sh dist/Summit-Live.zip` | Exercise installation, upgrades, two virtual displays, travel, widgets, motion, coverage and reactivation in a disposable GNOME 46 session. |
-| `./tests/gnome.sh --stress dist/Summit-Live.zip` | Cycle through 16 configurations, then observe 70 seconds of rain in Smooth mode on a virtual 4K monitor. |
+| `./tests/gnome.sh --stress dist/Summit-Live.zip` | Switch configurations 16 times, then observe 70 seconds of rain in Smooth mode on a virtual 4K monitor. |
 | `python3 tests/release.py dist` | Verify all downloads after `./build.sh --art`. |
 | `python3 tests/media.py` | Use Pillow and FFmpeg to check the animated WebP and all eight shots in the demo. |
 | `python3 bench/v5.py`, `python3 bench/native/compare.py` and `python3 bench/widgets.py` | Summarize the recorded comparisons. [Method and reproduction](BENCHMARKS.md) |
