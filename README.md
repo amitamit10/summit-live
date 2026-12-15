@@ -1,19 +1,19 @@
 # Summit Live
 
-An animated ink landscape for **GNOME Shell 46**. The clock sits behind the pines, birds cross the sun and wind carries rain or snow across the lake. The sky follows the daylight where you are.
+An animated ink landscape for **GNOME Shell 46**. Pines overlap the clock and system meters, birds cross the sun and wind carries rain or snow across the lake. The sky follows the daylight where you are.
 
-[**Download the installer**](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-Live.zip) · [Watch the 24-second demo](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-weather.mp4) · [Get the seven 4K wallpapers](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-4K.zip) · [Read the benchmarks](BENCHMARKS.md)
+[**Download the installer**](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-Live.zip) · [Watch the 27-second demo](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-weather.mp4) · [Get the seven 4K wallpapers](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-4K.zip) · [Read the benchmarks](BENCHMARKS.md)
 
 ![Animated daylight scene with the clock behind a forested ridge, a daylight arc and a GitHub contribution calendar](preview/summit.webp)
 
-The previews use sample readings. The desktop runs directly in GNOME Shell. It needs no video player, browser, dedicated background service, Rust installation or sign-in.
+The previews use sample readings. The landscape follows you into the Activities overview and between workspaces. The unlock screen keeps GNOME’s own background. The desktop runs directly in GNOME Shell. It needs no video player, browser, dedicated background service, Rust installation or sign-in.
 
 ## Install
 
 Tested on Zorin OS 18.2 with GNOME Shell 46. You need Python 3 and the GNOME Extensions CLI. Lato is optional.
 
 1. Extract [Summit-Live.zip](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-Live.zip). Open a terminal in the extracted folder.
-2. Run **`bash install.sh`** as your regular user. For automatic IP-based city updates, use **`bash install.sh --travel`**. To start with all requests blocked, use **`bash install.sh --offline`**.
+2. Run **`bash install.sh`** as your regular user. For automatic city updates, choose **`bash install.sh --travel`** for IP-based estimates or **`bash install.sh --timezone`** to follow your desktop time zone. **`bash install.sh --offline`** blocks all requests.
 3. If prompted, sign out and back in, then enable **Summit Live** in **Extensions**.
 
 Open **Extensions → Summit Live → Settings** or run `gnome-extensions prefs summit@local`. Upgrades keep your preferences. See [installation and removal](INSTALL.md).
@@ -32,6 +32,12 @@ Choose **Data → Travel → Location source**. Both automatic options preserve 
 
 In **Dashboard → Center widget**, choose **Automatic** and set **Second time zone** to your home city. When local and home time differ, the second clock shows the home date, time and offset, including daylight saving changes. When the clocks agree, Automatic shows a five-hour forecast during rain or snow, or if any of the next three hours has at least a 40% chance of precipitation. Otherwise it shows the daylight or moon arc.
 
+## Check local conditions
+
+![Late afternoon in Hakone with the scene mirrored. The center shows feels-like temperature, humidity and UV index.](preview/conditions.webp)
+
+In **Dashboard → Center widget**, pick **Local conditions**. In daylight you’ll see the feels-like temperature, humidity and UV index. After sunset, wind gusts take the place of UV. All four values come from the same weather request. If the report is missing or expired, the daylight or moon arc returns. **Data → Use °F and mph** changes the units.
+
 ## Choose a view
 
 | Sunrise · Battery power | Fog · Hardware |
@@ -42,7 +48,7 @@ In **Dashboard → Center widget**, choose **Automatic** and set **Second time z
 | **Twilight · Landscape only** | **Moonlight · Daylight and moon** |
 | ![Evening light with no dashboard](preview/17.webp) | ![Time until sunrise and moon illumination](preview/22.webp) |
 
-- **Scene** offers the full dashboard, a clock with weather or an uninterrupted landscape. Switch off **Layered mountains** for the compact clock. Tall monitors move the clock above the mountains automatically. Mirror the artwork, toggle the moving contours or extend it to every monitor.
+- **Scene** offers the full dashboard, a clock with weather or an uninterrupted landscape. The nearest pines pass in front of the meter bars while leaving the numbers clear. Switch off **Layered mountains** for the compact clock. Tall monitors move the clock above the mountains automatically. Mirror the artwork, toggle the moving contours or extend it to every monitor.
 - **Dashboard** controls the clock format, seconds, next sunrise or sunset, local system readings and public GitHub calendar. Pick a fixed center widget, use Automatic or leave the center clear. The daylight arc uses the actual sunrise and sunset interval. During polar day or night it shows solar elevation instead.
 - **Data** controls travel, city, units, weather and offline mode. The last successful updates appear beside the settings.
 - **Preview** shows the current sky and seven example conditions. The save button exports a 3840 × 2160 PNG of the selected landscape without text. [Daylight still](preview/12.webp) · [Download all seven clean backgrounds](https://github.com/amitamit10/summit-live/releases/latest/download/Summit-4K.zip)
@@ -58,9 +64,9 @@ In **Dashboard → Center widget**, choose **Automatic** and set **Second time z
 
 **Pause when idle** stops animation after two minutes of inactivity in Eco and when Adaptive is on battery. Moving the pointer or pressing a key resumes it. Both modes pause animation in power saver or at 20% charge or less while discharging. GNOME's reduced-motion setting takes priority.
 
-Summit skips covered portions of the scene on each monitor. When all displays are covered, it stops the motion and clock timers, takes no new system samples and starts no new downloads. An existing request may finish. Coverage uses normal window rectangles, so a transparent window can pause an area you can still see.
+Summit skips covered portions of the scene on each monitor. When no desktop or workspace preview is visible, it stops the motion and clock timers, takes no new system samples and starts no new downloads. An existing request may finish. Coverage uses normal window rectangles, so a transparent window can pause an area you can still see.
 
-The renderer moves two pre-painted layers of rain or snow with the wind. Six birds share an atlas of 32 wing poses generated in Rust. In 1080p software-rendered tests, the whole GNOME Shell process used **52% less CPU in rain and 58% less in snow** than v4 at the same animation speed. [See the CPU and memory results](BENCHMARKS.md), including native Rust and WebAssembly experiments.
+The renderer moves two pre-painted layers of rain or snow with the wind. Six birds share an atlas of 32 wing poses generated in Rust. In 1080p software-rendered tests, the whole GNOME Shell process used **55% less CPU in rain and 61% less in snow** than v4 at the same animation speed. [See the CPU and memory results](BENCHMARKS.md), including native Rust and WebAssembly experiments.
 
 ## Data and privacy
 
@@ -77,7 +83,7 @@ The editable defaults are **Jerusalem** and **[amitamit10](https://github.com/am
 | [Open-Meteo](https://open-meteo.com/) | When enabled, weather sends the selected coordinates about every 20 minutes while visible. One request supplies current and hourly conditions. Reports older than 90 minutes are hidden. City search sends the typed name when submitted. |
 | GitHub | With contributions enabled on the full dashboard, public activity and repository count refresh about every six hours. No token is used. A bundled snapshot covers the default account at first launch. The last valid calendar stays available if a request fails or the public markup changes. |
 
-The optional traffic, hardware and battery widgets sample only while selected and visible. Short-lived Python helpers refresh feeds one at a time. Failed refreshes back off. Automatic city and weather data use two private session files under `$XDG_RUNTIME_DIR`, `summit-travel-location.json` and `summit-travel-weather.json`. The current data replaces the previous location. Switching to Saved city clears these files in the running extension.
+The optional traffic, hardware and battery widgets sample only while selected and visible. Short-lived Python helpers refresh feeds one at a time. Failed refreshes back off. When GNOME reports that the network is unavailable, Summit cancels pending downloads and suspends new requests. Network city checks again on reconnection. Automatic city and weather data use two private session files under `$XDG_RUNTIME_DIR`, `summit-travel-location.json` and `summit-travel-weather.json`. The current data replaces the previous location. Switching to Saved city clears these files in the running extension.
 
 Manual city and GitHub caches use `summit-weather-*.json` and `summit-github-*.json` under `$XDG_CACHE_HOME` (usually `~/.cache`). They include the selected location or public activity. You can delete them with the extension disabled. Older v3 files were named `summit-weather.json` and `summit-live.json`.
 
@@ -89,15 +95,16 @@ The artwork is included. A normal build needs Bash, Python 3, GJS with Cairo, Pa
 
 | Command | Purpose |
 |---|---|
-| `./tests/ui.sh` | Test preferences, simulated trips, cache recovery and 4K export in Xvfb. Requires GTK 4 and libadwaita 1.5. |
+| `./tests/ui.sh` | Test text legibility, preferences, simulated trips, cache recovery and 4K export in Xvfb. Requires GTK 4 and libadwaita 1.5. |
 | `./tests/ui.sh --network` | Also test city search, live forecasts, GitHub and an IPWHOIS lookup of a fixed public reference address. |
-| `./tests/gnome.sh dist/Summit-Live.zip` | Exercise installation, upgrades, two virtual displays, travel, widgets, motion, coverage and reactivation in a disposable GNOME 46 session. |
+| `./tests/gnome.sh dist/Summit-Live.zip` | Exercise installation, upgrades, two virtual displays, workspace previews, screen shield isolation, travel, widgets, motion, coverage and reactivation in a disposable GNOME 46 session. |
 | `./tests/gnome.sh --stress dist/Summit-Live.zip` | Switch configurations 16 times, then observe 70 seconds of rain in Smooth mode on a virtual 4K monitor. |
 | `python3 tests/release.py dist` | Verify all downloads after `./build.sh --art`. |
-| `python3 tests/media.py` | Use Pillow and FFmpeg to check the animated WebP and all eight shots in the demo. |
+| `python3 tests/media.py` | Use Pillow and FFmpeg to check the animated WebP and all nine shots in the demo. |
+| `python3 bench/release.py` | Summarize the v5.1 package measurements. |
 | `python3 bench/v5.py`, `python3 bench/native/compare.py` and `python3 bench/widgets.py` | Summarize the recorded comparisons. [Method and reproduction](BENCHMARKS.md) |
-| `python3 art.py` | Rebuild forests, ridges and grain with Pillow and NumPy. |
+| `python3 art.py` | Rebuild forests, foreground masks, ridges and grain with Pillow and NumPy. |
 | `python3 artwork/build.py` | Rebuild the bird atlas with rustc and Pillow. |
 | `./media.sh` | Render the preview images and 1080p demo using Pillow and FFmpeg with libwebp and libx264. |
 
-Summit uses GNOME Shell's internal background group. Other Shell versions may require changes. Run `gnome-extensions disable summit@local` to show the original wallpaper.
+Summit uses GNOME Shell’s internal background group and a temporary hook on its background manager for workspace previews. Disabling Summit removes the hook and the previews. Other Shell versions may require changes. Run `gnome-extensions disable summit@local` to show the original wallpaper.
