@@ -18,6 +18,10 @@ if [ "${SUMMIT_PROFILE:-}" = matched ]; then
 elif [ "${SUMMIT_PROFILE:-}" = eco ]; then
     GSETTINGS_SCHEMA_DIR="$ext/schemas" gsettings set org.gnome.shell.extensions.summit motion eco
 fi
+if [ -n "${SUMMIT_WIDGET_CASE:-}" ]; then
+    GSETTINGS_SCHEMA_DIR="$ext/schemas" gsettings set org.gnome.shell.extensions.summit widget "$SUMMIT_WIDGET_CASE"
+    GSETTINGS_SCHEMA_DIR="$ext/schemas" gsettings set org.gnome.shell.extensions.summit home-zone America/New_York
+fi
 LC_ALL=C dbus-run-session -- bash -ec '
 gsettings set org.gnome.shell enabled-extensions "[\"summit@local\"]"
 gnome-shell --headless --virtual-monitor 1920x1080 --wayland --no-x11 >"$HOME/test.log" 2>&1 &

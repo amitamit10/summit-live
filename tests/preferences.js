@@ -71,12 +71,13 @@ for (const [i, widget] of [
   'network',
   'hardware',
   'world',
+  'battery',
   'off',
 ].entries()) {
   rows.widget.selected = i;
   check(settings.get_string('widget') === widget, 'widget ' + widget);
   check(rows['home-zone'].visible === (widget === 'world'), 'world zone picker');
-  picker.selected = i + 1;
+  picker.selected = (i % 7) + 1;
   await delay(100);
 }
 picker.selected = 0;

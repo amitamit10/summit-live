@@ -224,7 +224,7 @@ export default class Summit extends Extension {
       this._visibility();
       for (const view of this._views) {
         view.repaint('land', 'face', 'weather', 'weatherFX', 'stars', 'glints');
-        if (!['network', 'hardware'].includes(options.widget)) view.repaint('extra');
+        if (!['network', 'hardware', 'battery'].includes(options.widget)) view.repaint('extra');
         if (recolor) view.repaint('meters', 'seconds', 'github', 'contours');
       }
     }
@@ -280,7 +280,7 @@ export default class Summit extends Extension {
         ? 2
         : ['auto', 'eco'].includes(options.mode)
           ? 15
-          : this._visible.has('extra') && options.widget === 'hardware'
+          : this._visible.has('extra') && ['hardware', 'battery'].includes(options.widget)
             ? 30
             : 60;
     this._lastClock = Date.now();

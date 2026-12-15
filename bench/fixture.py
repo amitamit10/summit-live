@@ -1,5 +1,6 @@
 """Isolate network, sunlight and AC state in disposable GNOME run copies."""
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -44,6 +45,21 @@ if layers.exists() and "animate(slow) {" in layers.read_text():
             const fps=report.frames*1000000/elapsed;
             GLib.file_set_contents(GLib.get_home_dir()+'/callbacks',fps.toFixed(3));
         }
+    """,
+    )
+if os.getenv("SUMMIT_WIDGET_CASE"):
+    s = s.replace(
+        "disable() {",
+        """disable() {
+        const expected = GLib.getenv('SUMMIT_WIDGET_CASE');
+        const {extra, options, state} = this._model;
+        if (options.widget !== expected || !this._visible.has('extra') ||
+            (expected === 'forecast' && state.outlook.length !== 5) ||
+            (expected === 'world' && options.homeZone !== 'America/New_York') ||
+            (expected === 'hardware' && !extra.hardware?.free) ||
+            (expected === 'network' && !extra.network?.history.length) ||
+            (expected === 'battery' && !extra.battery))
+            throw Error('Requested widget unavailable in this session: '+expected);
     """,
     )
 path.write_text(s)

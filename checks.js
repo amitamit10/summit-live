@@ -8,7 +8,7 @@ import { isCalendar, isWeather, Feeds } from './summit@local/feeds.js';
 import { exposed, intersect } from './summit@local/visibility.js';
 import { flight, wings, rainSheets, sheetPosition } from './summit@local/motion.js';
 import { rate, worldTime, activeWidget } from './summit@local/widgets.js';
-import { Traffic, counters } from './summit@local/telemetry.js';
+import { Traffic, counters, batteryReading, powerSeries } from './summit@local/telemetry.js';
 import { zoneTable, zoneCities, selection, isFix } from './summit@local/travel.js';
 import { cadence, Meters, IdlePause, savesWhenIdle } from './summit@local/power.js';
 
@@ -259,6 +259,47 @@ test(
 for (let t = 101; t < 140; t++) traffic.sample(nic('eth0', t * 1000, t * 80), t);
 test(traffic.history.length === 30, 'Bounded history');
 test(rate(2350000) === '2.4 MB/s' && rate(0) === '0 B/s' && rate(null) === '—', 'Network units');
+const device = {
+  IsPresent: true,
+  Type: 2,
+  State: 2,
+  Percentage: 61,
+  TimeToFull: 1500,
+  TimeToEmpty: 7450,
+  Energy: 24,
+  EnergyRate: 11.6,
+};
+const draw = batteryReading(device);
+test(
+  draw.seconds === 7450 && draw.watts === 11.6 && draw.energy === 24,
+  'Battery discharge estimate',
+);
+const filling = batteryReading({ ...device, State: 1 });
+test(filling.charging && filling.seconds === 1500, 'Use charging estimate');
+const full = batteryReading({ ...device, State: 4 });
+test(
+  full.watts === null && full.seconds === null && full.label === 'Full',
+  'No stale power data at full charge',
+);
+const unknown = batteryReading({ ...device, TimeToEmpty: 0, EnergyRate: -1 });
+let series = null;
+for (let i = 0; i < 35; i++) series = powerSeries(series, { ...draw, watts: 7 + i / 10 }, i * 30);
+test(series.history.length === 30 && series.history[0] === 7.5, 'Bounded power trend');
+test(powerSeries(series, filling, 1050).history.length === 1, 'Reset graph when charging begins');
+test(powerSeries(series, draw, 1100).history.length === 1, 'No invented samples when covered');
+test(
+  powerSeries(series, unknown, 1050).history.length === 0 &&
+    powerSeries(series, null, 1050) === null,
+  'Discard unavailable power data',
+);
+test(unknown.watts === null && unknown.seconds === null, 'No invented battery estimate');
+test(
+  !batteryReading(null) &&
+    !batteryReading({ ...device, IsPresent: false }) &&
+    !batteryReading({ ...device, Type: 3 }) &&
+    !batteryReading({ ...device, Percentage: Infinity }),
+  'Fallback without a valid laptop battery',
+);
 
 for (const [width, height] of [
   [1280, 720],

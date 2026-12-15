@@ -128,13 +128,85 @@ function temperature(path, cancellable) {
   });
 }
 
+// UPower's aggregate device already accounts for multiple batteries. Leave
+// estimates blank if the service cannot calculate one or the charger is idle.
+export function batteryReading(device) {
+  if (
+    !device?.IsPresent ||
+    device.Type !== 2 ||
+    !Number.isFinite(device.Percentage) ||
+    device.Percentage < 0 ||
+    device.Percentage > 100
+  )
+    return null;
+  const charging = device.State === 1;
+  const drawing = device.State === 2;
+  const time = charging ? device.TimeToFull : drawing ? device.TimeToEmpty : null;
+  const positive = (value) => Number.isFinite(value) && value > 0;
+  return {
+    label: charging
+      ? 'Charge rate'
+      : drawing
+        ? 'Power draw'
+        : device.State === 4
+          ? 'Full'
+          : 'Battery',
+    charging,
+    level: device.Percentage,
+    seconds: positive(time) ? time : null,
+    watts: (charging || drawing) && positive(device.EnergyRate) ? device.EnergyRate : null,
+    energy: positive(device.Energy) ? device.Energy : null,
+  };
+}
+
+// A quarter hour in memory. A change of direction or gap in visibility starts
+// a fresh graph, so a flat line never stands in for time we did not sample.
+export function powerSeries(previous, reading, now) {
+  if (!reading) return null;
+  const continuous =
+    previous &&
+    previous.label === reading.label &&
+    now > previous.sampleTime &&
+    now - previous.sampleTime < 60;
+  const history = continuous ? previous.history.slice(-29) : [];
+  if (reading.watts !== null) history.push(reading.watts);
+  else history.length = 0;
+  return { ...reading, sampleTime: now, history };
+}
+
+function readBattery(cancellable) {
+  // This query only runs for the selected, visible widget. Avoid starting a
+  // service or opening a continuous subscription on a desktop without UPower.
+  return new Promise((resolve, reject) => {
+    Gio.DBus.system.call(
+      'org.freedesktop.UPower',
+      '/org/freedesktop/UPower/devices/DisplayDevice',
+      'org.freedesktop.DBus.Properties',
+      'GetAll',
+      new GLib.Variant('(s)', ['org.freedesktop.UPower.Device']),
+      GLib.VariantType.new('(a{sv})'),
+      Gio.DBusCallFlags.NO_AUTO_START,
+      1500,
+      cancellable,
+      (bus, result) => {
+        try {
+          const [device] = bus.call_finish(result).recursiveUnpack();
+          resolve(batteryReading(device));
+        } catch (error) {
+          reject(error);
+        }
+      },
+    );
+  }).catch(() => null);
+}
+
 export class Telemetry {
   constructor() {
     this.data = {};
     this.next = 0;
   }
   sample(widget, now, notify) {
-    if (widget !== 'network' && widget !== 'hardware') return;
+    if (widget !== 'network' && widget !== 'hardware' && widget !== 'battery') return;
     const period = widget === 'network' ? 2 : 30;
     if (this.widget === widget && this.next > now && this.next <= now + period) return;
     this.widget = widget;
@@ -145,20 +217,27 @@ export class Telemetry {
       notify();
     } else {
       if (this.pending) return;
-      this.path ??= sensor() ?? '';
       const task = (this.pending = new Gio.Cancellable());
-      Promise.all([disk(task), temperature(this.path, task)]).then(([free, temp]) => {
+      const reading = widget === 'battery' ? readBattery(task) : this._hardware(task);
+      reading.then((value) => {
         if (task.is_cancelled()) return;
         this.pending = null;
-        this.data.hardware = {
-          free,
-          temperature: temp,
-          load: Number.parseFloat(read('/proc/loadavg')),
-          uptime: Number.parseFloat(read('/proc/uptime')),
-        };
+        this.data[widget] =
+          widget === 'battery' ? powerSeries(this.data.battery, value, now) : value;
         notify();
       });
     }
+  }
+  async _hardware(task) {
+    this.path ??= sensor() ?? '';
+    const [free, temp] = await Promise.all([disk(task), temperature(this.path, task)]);
+    if (task.is_cancelled()) return null;
+    return {
+      free,
+      temperature: temp,
+      load: Number.parseFloat(read('/proc/loadavg')),
+      uptime: Number.parseFloat(read('/proc/uptime')),
+    };
   }
   stop() {
     this.pending?.cancel();

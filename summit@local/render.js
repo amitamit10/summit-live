@@ -96,6 +96,18 @@ export function example(index) {
       ]),
     },
     hardware: { temperature: 52, free: 147 * 1024 ** 3, uptime: 31900, load: 1.03 },
+    battery: {
+      label: 'Charge rate',
+      charging: true,
+      level: 78,
+      seconds: 1740,
+      watts: 18.4,
+      energy: 29.5,
+      history: [
+        9, 12, 18, 17, 21, 21, 19, 16, 21, 20, 14, 18, 19, 17, 18, 22, 21, 16, 20, 17, 15, 14, 17,
+        11, 13, 16, 21, 21, 18, 18.4,
+      ],
+    },
   };
   return { now, city, weather, meters, extra };
 }

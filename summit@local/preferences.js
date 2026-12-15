@@ -114,7 +114,7 @@ function preview(window, page, snapshot, path) {
     canvas.queue_draw();
     if (!canvas.get_mapped() || picker.selected || snapshot.options?.layout !== 'full') return;
     const { widget } = snapshot.options;
-    if (!['network', 'hardware'].includes(widget) && !snapshot.options.meters) return;
+    if (!['network', 'hardware', 'battery'].includes(widget) && !snapshot.options.meters) return;
     const sample = () => {
       if (snapshot.closed || !canvas.get_mapped()) {
         sampleTimer = 0;
@@ -410,9 +410,10 @@ export function preferences(window, settings, path) {
       'Network traffic',
       'Hardware',
       'World clock',
+      'Battery power',
       'Nothing',
     ],
-    ['auto', 'sun', 'forecast', 'network', 'hardware', 'world', 'off'],
+    ['auto', 'sun', 'forecast', 'network', 'hardware', 'world', 'battery', 'off'],
   );
   const zones = [...new Set(['UTC', 'Asia/Jerusalem', ...zoneTable().keys()])].sort();
   choice(
@@ -601,6 +602,8 @@ export function preferences(window, settings, path) {
         'Five upcoming temperatures and rain chances. Falls back to daylight without a recent report.',
       network: 'Live download and upload rates with a minute of local history',
       hardware: 'Processor temperature or load, free disk space and uptime',
+      battery:
+        'Power over 15 minutes, stored energy and time estimates from UPower. Shows daylight without a battery.',
       world: 'A second clock with date and time difference, updated for daylight saving',
       off: 'Leave the center of the forest clear',
     }[widget];

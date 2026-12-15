@@ -174,6 +174,22 @@ await new Promise((done) =>
   }),
 );
 check(samples === 2 && !telemetry.pending, 'Cancelled hardware reads');
+const energy = new Telemetry();
+energy.sample('battery', 0, report);
+await until(() => samples === 3, 'UPower or daylight fallback');
+check(energy.data.battery === null || Number.isFinite(energy.data.battery.level), 'UPower result');
+check(!energy.traffic && !energy.path, 'Battery dashboard avoids network and thermal sensors');
+energy.sample('battery', 29, report);
+check(!energy.pending, 'Thirty-second battery cadence');
+energy.sample('battery', 30, report);
+energy.stop();
+await new Promise((done) =>
+  GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+    done();
+    return GLib.SOURCE_REMOVE;
+  }),
+);
+check(samples === 3 && !energy.pending, 'Cancelled battery query');
 print(
   'Simulated travel, time zones, private caches, offline recovery and on-demand hardware passed.',
 );

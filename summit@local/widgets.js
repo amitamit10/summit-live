@@ -135,7 +135,7 @@ function network(c, net) {
   }
 }
 
-function hardware(c, data, imperial) {
+function hardware(c, data, imperial, hasUptime) {
   const { temperature, free, uptime, load } = data ?? {};
   const thermal = Number.isFinite(temperature);
   const rows = [
@@ -149,14 +149,18 @@ function hardware(c, data, imperial) {
         ? (free / 1024 ** 3).toFixed(free < 10 * 1024 ** 3 ? 1 : 0) + ' GiB'
         : null,
     ],
-    [
-      'Uptime',
-      Number.isFinite(uptime)
-        ? uptime >= 86400
-          ? Math.floor(uptime / 86400) + 'd ' + Math.floor((uptime % 86400) / 3600) + 'h'
-          : Math.floor(uptime / 3600) + 'h ' + Math.floor((uptime % 3600) / 60) + 'm'
-        : null,
-    ],
+    hasUptime
+      ? thermal
+        ? ['Load · 1m', load?.toFixed(2)]
+        : ['CPU threads', String(GLib.get_num_processors())]
+      : [
+          'Uptime',
+          Number.isFinite(uptime)
+            ? uptime >= 86400
+              ? Math.floor(uptime / 86400) + 'd ' + Math.floor((uptime % 86400) / 3600) + 'h'
+              : Math.floor(uptime / 3600) + 'h ' + Math.floor((uptime % 3600) / 60) + 'm'
+            : null,
+        ],
   ];
   rows.forEach(([name, text], i) => {
     type(c, 6 + i * 282, 55, name, 42, 600, muted, 260);
@@ -182,6 +186,48 @@ export function worldTime(now, zone) {
     delta: diff === 0 ? 'Same time' : delta,
     name: zone.split('/').at(-1).replaceAll('_', ' '),
   };
+}
+
+function battery(c, data) {
+  const color = data.level <= 20 && !data.charging ? accent : 0x9de0c8;
+  symbol(c, 25, 38, 'charge', color, 1);
+  type(c, 67, 55, data.label === 'Full' ? 'Battery full' : data.label, 47, 800, ink, 338);
+  let estimate = Math.round(data.level) + '%';
+  if (data.seconds !== null) {
+    const minutes = Math.max(1, Math.round(data.seconds / 60));
+    const duration = (minutes >= 60 ? Math.floor(minutes / 60) + 'h ' : '') + (minutes % 60) + 'm';
+    estimate = '≈ ' + duration + (data.charging ? ' to full' : ' left');
+  }
+  type(c, 820, 55, estimate, 44, 600, muted, 384, true);
+  const stored = data.energy === null ? null : data.energy.toFixed(1) + ' Wh';
+  const watts = data.watts === null ? (stored ?? '—') : data.watts.toFixed(1) + ' W';
+  type(c, 6, 166, watts, 79, 800, ink, 365);
+  if (stored)
+    type(
+      c,
+      820,
+      164,
+      data.watts === null ? 'Stored energy' : stored + ' stored',
+      49,
+      600,
+      muted,
+      433,
+      true,
+    );
+  const series = data.history;
+  bar(c, 6, 238, 812, 3, track);
+  if (series.length) {
+    const max = Math.max(1, ...series);
+    const x = (i) => 6 + (812 * (30 - series.length + i)) / 29;
+    const y = (i) => 238 - (43 * series[i]) / max;
+    paint(c, color);
+    c.setLineWidth(5);
+    c.setLineJoin(Cairo.LineJoin.ROUND);
+    for (let i = 0; i < series.length; i++) c.lineTo(x(i), y(i));
+    c.stroke();
+    const i = series.length - 1;
+    disc(c, x(i), y(i), 7, color);
+  } else bar(c, 6, 238, 8.12 * data.level, 3, color);
 }
 
 function clock(c, model) {
@@ -210,7 +256,15 @@ export function dashboard(c, model, part = 'extra') {
     case 'network':
       return network(c, model.extra?.network);
     case 'hardware':
-      return hardware(c, model.extra?.hardware, model.options.imperial);
+      return hardware(
+        c,
+        model.extra?.hardware,
+        model.options.imperial,
+        model.options.meters && model.meters?.[2]?.name === 'Uptime',
+      );
+    case 'battery':
+      if (model.extra?.battery) return battery(c, model.extra.battery);
+      break;
     case 'world':
       return clock(c, model);
     case 'forecast':

@@ -160,6 +160,11 @@ async function exercise(ext) {
   );
   prefs.set_string('widget', 'hardware');
   await waitFor(() => ext._model.extra.hardware?.free > 0, 'hardware visible on demand');
+  prefs.set_string('widget', 'battery');
+  await waitFor(
+    () => 'battery' in ext._model.extra && !ext._telemetry.pending,
+    'UPower reading or daylight fallback',
+  );
   prefs.set_string('widget', 'world');
   prefs.set_string('home-zone', 'Europe/London');
   await waitFor(
