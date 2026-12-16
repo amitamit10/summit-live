@@ -6,7 +6,7 @@ An animated ink landscape for **GNOME Shell 46**. Pines overlap the clock and sy
 
 ![Animated daylight scene with the clock behind a forested ridge, a daylight arc and a GitHub contribution calendar](preview/summit.webp)
 
-The previews use sample readings. The landscape follows you into the Activities overview and between workspaces. The unlock screen keeps GNOME’s own background. The desktop runs directly in GNOME Shell. It needs no video player, browser, dedicated background service, Rust installation or sign-in.
+The previews use sample readings. The landscape follows you into the Activities overview and between workspaces, including the first overview after login. The unlock screen keeps GNOME’s own background. The desktop runs directly in GNOME Shell. It needs no video player, browser, dedicated background service, Rust installation or sign-in.
 
 ## Install
 
@@ -64,9 +64,9 @@ In **Dashboard → Center widget**, pick **Local conditions**. In daylight you�
 
 **Pause when idle** stops animation after two minutes of inactivity in Eco and when Adaptive is on battery. Moving the pointer or pressing a key resumes it. Both modes pause animation in power saver or at 20% charge or less while discharging. GNOME's reduced-motion setting takes priority.
 
-Summit skips covered portions of the scene on each monitor. When no desktop or workspace preview is visible, it stops the motion and clock timers, takes no new system samples and starts no new downloads. An existing request may finish. Coverage uses normal window rectangles, so a transparent window can pause an area you can still see.
+Summit skips covered portions of the scene on each monitor. When no desktop or workspace preview is visible, it stops the motion and clock timers, takes no new system samples and starts no new downloads. This also works when GNOME search hides all the workspace previews. An existing request may finish. Coverage uses normal window rectangles, so a transparent window can pause an area you can still see.
 
-The renderer moves two pre-painted layers of rain or snow with the wind. Six birds share an atlas of 32 wing poses generated in Rust. In 1080p software-rendered tests, the whole GNOME Shell process used **55% less CPU in rain and 61% less in snow** than v4 at the same animation speed. [See the CPU and memory results](BENCHMARKS.md), including native Rust and WebAssembly experiments.
+The renderer moves two pre-painted layers of rain or snow with the wind. Six birds share an atlas of 32 wing poses generated in Rust. In 1080p software-rendered tests, the whole GNOME Shell process running 5.1.0 used **55% less CPU in rain and 61% less in snow** than v4 at the same animation speed. [See the CPU and memory results](BENCHMARKS.md), including the 5.1.1 preview tests and the native Rust and WebAssembly experiments.
 
 ## Data and privacy
 
@@ -81,7 +81,7 @@ The editable defaults are **Jerusalem** and **[amitamit10](https://github.com/am
 | Battery power | Read UPower's aggregate rate, energy and time estimate every 30 seconds. The graph keeps up to 15 minutes in memory. Without a battery, show the daylight arc. |
 | [IPWHOIS](https://ipwhois.io/) | Network city is opt-in. The HTTPS request asks for city, coordinates and time zone. Summit rounds coordinates to 0.1° before use. The refresh button requests a new check. An estimate older than 24 hours expires. Without a usable estimate, Summit uses the saved city and desktop time. |
 | [Open-Meteo](https://open-meteo.com/) | When enabled, weather sends the selected coordinates about every 20 minutes while visible. One request supplies current and hourly conditions. Reports older than 90 minutes are hidden. City search sends the typed name when submitted. |
-| GitHub | With contributions enabled on the full dashboard, public activity and repository count refresh about every six hours. No token is used. A bundled snapshot covers the default account at first launch. The last valid calendar stays available if a request fails or the public markup changes. |
+| GitHub | With contributions enabled on the full dashboard, public activity and repository count refresh about every six hours. No token is used. A bundled snapshot covers the default account at first launch. Summit accepts 365 to 371 consecutive days to match GitHub’s 53-week grid. The last valid calendar stays available if a request fails or the public markup changes. |
 
 The optional traffic, hardware and battery widgets sample only while selected and visible. Short-lived Python helpers refresh feeds one at a time. Failed refreshes back off. When GNOME reports that the network is unavailable, Summit cancels pending downloads and suspends new requests. Network city checks again on reconnection. Automatic city and weather data use two private session files under `$XDG_RUNTIME_DIR`, `summit-travel-location.json` and `summit-travel-weather.json`. The current data replaces the previous location. Switching to Saved city clears these files in the running extension.
 
@@ -101,7 +101,7 @@ The artwork is included. A normal build needs Bash, Python 3, GJS with Cairo, Pa
 | `./tests/gnome.sh --stress dist/Summit-Live.zip` | Switch configurations 16 times, then observe 70 seconds of rain in Smooth mode on a virtual 4K monitor. |
 | `python3 tests/release.py dist` | Verify all downloads after `./build.sh --art`. |
 | `python3 tests/media.py` | Use Pillow and FFmpeg to check the animated WebP and all nine shots in the demo. |
-| `python3 bench/release.py` | Summarize the v5.1 package measurements. |
+| `python3 bench/release.py`, `python3 bench/overview.py` | Summarize the 5.1 desktop and 5.1.1 workspace preview measurements. |
 | `python3 bench/v5.py`, `python3 bench/native/compare.py` and `python3 bench/widgets.py` | Summarize the recorded comparisons. [Method and reproduction](BENCHMARKS.md) |
 | `python3 art.py` | Rebuild forests, foreground masks, ridges and grain with Pillow and NumPy. |
 | `python3 artwork/build.py` | Rebuild the bird atlas with rustc and Pillow. |

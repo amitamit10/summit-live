@@ -33,11 +33,45 @@ async function waitFor(predicate, name) {
 async function exercise(ext) {
   await delay(100);
   const prefs = ext._settings;
-  await delay(3500);
+  // GNOME may enter Activities before it enables user extensions. Check the
+  // first overview, before the fixture dismisses it at 3.2 seconds.
+  await delay(1500);
+  if (Main.overview.visible) {
+    const primary = Main.layoutManager.primaryIndex;
+    check(
+      ext._mirrors.shows(primary) && ext._visible.has('face') && !ext._model.feeds.paused,
+      'first overview after login has a live clock and visible feeds',
+    );
+  }
+  await delay(2000);
   Main.overview.hide();
   await waitFor(() => ext._motion && ext._visible.has('birds'), 'visible motion');
   Main.overview.show();
   await waitFor(() => ext._mirrors.active && ext._visible.has('face'), 'live copies in overview');
+  const primaryCopies = ext._mirrors.clones.size;
+  prefs.set_boolean('all-displays', true);
+  await waitFor(
+    () => ext._views.length === 2 && ext._views.every((v) => ext._mirrors.shows(v.monitor.index)),
+    'existing overview receives the second monitor',
+  );
+  prefs.set_boolean('all-displays', false);
+  await waitFor(
+    () => ext._views.length === 1 && ext._mirrors.clones.size === primaryCopies,
+    'unused overview copies removed',
+  );
+  // GNOME hides the workspace previews when search results take their place.
+  const workspaces = Main.overview._overview.controls._workspacesDisplay;
+  await waitFor(() => !ext._views[0].root.mapped, 'overview covers the desktop');
+  workspaces.setPrimaryWorkspaceVisible(false);
+  await waitFor(
+    () => !ext._motion && !ext._clock && ext._model.feeds.paused,
+    'hidden workspace previews stop both timers and pause downloads',
+  );
+  workspaces.setPrimaryWorkspaceVisible(true);
+  await waitFor(
+    () => ext._motion && ext._visible.has('face') && !ext._model.feeds.paused,
+    'returning workspace previews resume motion and data',
+  );
   Main.overview.hide();
   await waitFor(() => !ext._mirrors.active && ext._visible.has('birds'), 'copies removed');
   // Use GNOME 46's unlock-dialog container shape on the disposable display.

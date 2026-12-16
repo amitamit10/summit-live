@@ -1,6 +1,6 @@
 // The workspace slide, the overview and its thumbnails each build their own copy
 // of the system wallpaper. Put a live clone of our artwork over every such copy,
-// and keep drawing while one exists, even if windows cover the real desktop.
+// and keep drawing while one is visible, even if windows cover the desktop.
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -78,14 +78,14 @@ export class Mirrors {
     );
   }
 
-  // While a copy is on screen, the artwork must keep drawing.
   get active() {
     return this.clones.size > 0;
   }
 
+  // Search hides the preview actors without destroying them.
   shows(index) {
-    for (const entry of this.clones.values()) {
-      if (entry.index === index && entry.clone.source) return true;
+    for (const [node, entry] of this.clones) {
+      if (entry.index === index && node.mapped && entry.clone.source) return true;
     }
     return false;
   }
@@ -108,7 +108,6 @@ export class Mirrors {
     if (!view) return;
     let node = [...this.clones.keys()].find((n) => n.get_parent() === container);
     const index = manager._monitorIndex;
-    const first = !this.shows(index);
     if (!node) {
       const clone = new Clutter.Clone({ source: view.root });
       const { x, y, width, height } = view.monitor;
@@ -123,16 +122,16 @@ export class Mirrors {
         // Ask for no space, or the copy's full size would stretch GNOME's preview.
         node.set({ min_width: 0, natural_width: 0, min_height: 0, natural_height: 0 });
       }
-      container.add_child(node);
       this.clones.set(node, { clone, index });
+      node.connect('notify::mapped', () => this._extension._scheduleVisibility());
       node.connect('destroy', () => {
         this.clones.delete(node);
         if (!this.shows(index)) this._extension._scheduleVisibility();
       });
+      container.add_child(node);
     }
     // A changed system wallpaper adds a new actor; stay just above it.
     container.set_child_above_sibling(node, background);
-    if (first) this._extension._sync();
   }
 
   _round(manager, clone) {
@@ -161,11 +160,23 @@ export class Mirrors {
     return frame;
   }
 
-  // Settings changes rebuild the views; point the copies at the new ones.
+  // GNOME may enter Activities before enabling extensions. A display can
+  // also be added to Summit while its workspace previews already exist.
   refresh() {
-    for (const { clone, index } of this.clones.values()) {
-      const root = this._view(index)?.root ?? null;
-      if (clone.source !== root) clone.source = root;
+    for (const [node, { clone, index }] of this.clones) {
+      const view = this._view(index);
+      if (!view) node.destroy();
+      else if (clone.source !== view.root) clone.source = view.root;
+    }
+    if (!Main.overview.visible || Main.sessionMode.isLocked) return;
+    const display = Main.overview._overview?.controls?._workspacesDisplay;
+    for (const monitor of display?._workspacesViews ?? []) {
+      // Secondary monitors wrap their workspace view in another actor.
+      const view = monitor._workspacesView ?? monitor;
+      for (const workspace of view.get_children()) {
+        const manager = workspace._background?._bgManager;
+        if (manager?.backgroundActor) this._add(manager, manager.backgroundActor);
+      }
     }
   }
 

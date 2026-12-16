@@ -32,8 +32,10 @@ def parse(html):
     calendar = Calendar()
     calendar.feed(html)
     dates = sorted(calendar.dates)
+    # GitHub starts the grid on a week boundary and fills the final week
+    # through today. A complete 53-week grid can contain 371 dates.
     if (
-        not 365 <= len(dates) <= 367
+        not 365 <= len(dates) <= 53 * 7
         or (date.fromisoformat(dates[-1]) - date.fromisoformat(dates[0])).days
         != len(dates) - 1
     ):

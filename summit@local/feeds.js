@@ -16,7 +16,8 @@ export function isCalendar(data) {
   )
     return false;
   const entries = Object.entries(data.calendar);
-  if (entries.length < 365 || entries.length > 367) return false;
+  // The week-aligned GitHub grid can span all 53 columns.
+  if (entries.length < 365 || entries.length > 53 * 7) return false;
   let first = Infinity,
     last = -Infinity;
   for (const [key, level] of entries) {

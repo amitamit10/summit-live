@@ -23,7 +23,7 @@ def html(days=365, skip=None):
 
 class CalendarTests(unittest.TestCase):
     def test_calendar_is_complete(self):
-        for days in [365, 366, 367]:
+        for days in range(365, 372):
             values, total = refresh.parse(html(days))
             self.assertEqual(len(values), days)
             self.assertEqual(total, "3,241")
@@ -33,7 +33,8 @@ class CalendarTests(unittest.TestCase):
         for result in [
             html(366, 7),
             html(320),
-            html(368),
+            html(371, 16),
+            html(372),
             html().replace("year", "month"),
             "",
         ]:

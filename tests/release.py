@@ -51,7 +51,7 @@ with ZipFile(root / extension) as z:
     }
     assert required.issubset(names)
     metadata = json.loads(z.read("metadata.json"))
-    assert metadata["version"] == 6 and metadata["version-name"] == "5.1.0"
+    assert metadata["version"] == 7 and metadata["version-name"] == "5.1.1"
     for name in names:
         assert not name.startswith(("/", ".")) and ".." not in name
         assert name.endswith((".js", ".json", ".py", ".xml", ".png", ".compiled"))

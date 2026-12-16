@@ -17,7 +17,22 @@ s = s[:i] + """
             return GLib.SOURCE_REMOVE;
         });
         if(GLib.getenv('SUMMIT_PROFILE')){
-            const delay=GLib.getenv('SUMMIT_SCENE')==='covered'?8300:5100;
+            const scene=GLib.getenv('SUMMIT_SCENE');
+            if(scene==='search'){
+                // Enter a fresh overview on both builds, then hide its previews
+                // the same way GNOME does for search, without issuing a query.
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT,3900,()=>{
+                    Main.overview.show();
+                    return GLib.SOURCE_REMOVE;
+                });
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT,4700,()=>{
+                    if (!this._visible.has('face') || !this._mirrors.active)
+                        throw Error('Expected visible workspace previews');
+                    Main.overview._overview.controls._workspacesDisplay.setPrimaryWorkspaceVisible(false);
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
+            const delay=scene==='covered'?8300:scene==='search'?6000:5100;
             GLib.timeout_add(GLib.PRIORITY_DEFAULT,delay,()=>{
                 const value=this._motion ? this._interval : 0;
                 GLib.file_set_contents(GLib.get_home_dir()+'/cadence',String(value));
@@ -41,6 +56,11 @@ if layers.exists() and "animate(slow) {" in layers.read_text():
         """disable() {
         const report=globalThis.summitSamples;
         if(report) {
+            if (GLib.getenv('SUMMIT_SCENE')==='search' && (
+                !Main.overview.visible || !this._mirrors.active ||
+                this._views.some(v=>v.root.mapped) ||
+                [...this._mirrors.clones.keys()].some(node=>node.mapped)))
+                throw Error('Expected all desktop and workspace actors to remain hidden');
             const elapsed=GLib.get_monotonic_time()-report.start;
             const fps=report.frames*1000000/elapsed;
             GLib.file_set_contents(GLib.get_home_dir()+'/callbacks',fps.toFixed(3));

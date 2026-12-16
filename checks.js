@@ -110,6 +110,13 @@ for (const lon of [-179, 0, 179]) {
 
 const stats = JSON.parse(read('summit@local/stats.json'));
 test(isCalendar(stats), 'Bundled calendar');
+const weekAligned = { ...stats, calendar: {} };
+for (let i = 0; i < 372; i++) {
+  const day = new Date(Date.UTC(2025, 11, 14 + i)).toISOString().slice(0, 10);
+  weekAligned.calendar[day] = String(i % 5);
+  if (i >= 363)
+    test(isCalendar(weekAligned) === (i >= 364 && i < 371), 'GitHub day count ' + (i + 1));
+}
 const altered = { ...stats, calendar: { ...stats.calendar } };
 altered.calendar[Object.keys(stats.calendar)[23]] = '7';
 test(!isCalendar(altered), 'Contribution level');

@@ -5,6 +5,6 @@
   "url": "https://github.com/amitamit10/summit-live",
   "settings-schema": "org.gnome.shell.extensions.summit",
   "shell-version": ["46"],
-  "version": 6,
-  "version-name": "5.1.0"
+  "version": 7,
+  "version-name": "5.1.1"
 }

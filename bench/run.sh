@@ -38,7 +38,7 @@ sleep 1
 gnome-extensions info summit@local | grep -q "State: ACTIVE" || { cat "$HOME/test.log" >&2; exit 1; }
 if [ -n "${SUMMIT_PROFILE:-}" ]; then
     case "$SUMMIT_SCENE/$SUMMIT_PROFILE" in
-        covered/*) expected=0 ;;
+        covered/*|search/paused) expected=0 ;;
         night/v3|night/matched) expected=250 ;;
         night/v4|night/v5|night/rust) expected=500 ;;
         night/eco) expected=1000 ;;

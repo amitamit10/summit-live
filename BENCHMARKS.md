@@ -1,6 +1,29 @@
 # Summit Live performance
 
-## Version 5.1
+## Version 5.1.1 and hidden workspace previews
+
+GNOME keeps its preview actors alive while search hides them. In 5.1.0 the wallpaper kept updating behind that screen. In 5.1.1 Summit waits until the desktop or a preview becomes visible again. The [GNOME tests](tests/gnome.js) check that both timers stop, downloads pause, and motion and data resume when the previews return.
+
+| Build | CPU | RSS (MiB) | PSS (MiB) | Animation calls/s |
+|---|---:|---:|---:|---:|
+| v5.1.0 | 2.13% | 246.5 | 139.3 | 9.90 |
+| v5.1.1 | 0.96% | 247.6 | 140.6 | 0.00 |
+
+Median CPU for the entire GNOME Shell process fell from **2.13% to 0.96% of one logical core** with all previews hidden. The three 5.1.1 sessions recorded zero wallpaper animation calls. GNOME continues to run. These figures describe that specific visibility change. They cannot predict the cost of running a search provider, GPU use or battery life.
+
+The [test](bench/fixture.py) opens Activities and calls the same workspace visibility method GNOME uses for search. It checks the previews are visible before hiding them and verifies that they and the desktop remain hidden at the end. No search text or network requests are involved. The test alternates build order across three pairs of fresh 1080p, software-rendered GNOME 46 sessions on the same i5-1334U laptop. The laptop ran on battery. Each temporary extension used the same Adaptive schedule with simulated AC power and daytime inputs. Each session contributed six five-second CPU and memory samples. Compare these runs to each other, separately from the desktop tests below.
+
+[Raw readings](bench/results/v5.1.1/samples.jsonl) · [5.1.1 extension digest](bench/results/v5.1.1/SHA256SUMS) · [Runner](bench/overview.py)
+
+Run the first command to read the measurements. For a fresh comparison, use the 5.1.1 checkout, the 5.1.0 tag, the [test dependencies](#reproduce) and an empty output folder.
+
+```sh
+python3 bench/overview.py
+./build.sh
+python3 bench/overview.py --run /tmp/summit-5.1.1
+```
+
+## Version 5.1.0 on the desktop
 
 We packaged the [5.1 source](https://github.com/amitamit10/summit-live/tree/68ab7b66e5a3a6251780516ecde859f7a89aa210) as the [5.1 download](https://github.com/amitamit10/summit-live/releases/download/v5.1.0/summit%40local.shell-extension.zip). That package and [v4](https://github.com/amitamit10/summit-live/tree/v4.0.0) ran at matching animation rates. The measurements include the entire GNOME Shell process with its compositor. **100% CPU means one fully occupied logical core.** Proportional set size (PSS) is in MiB and divides each shared memory page between processes using it. Calls per second count animation callbacks. They can differ from presented frames.
 
